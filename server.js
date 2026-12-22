@@ -392,7 +392,8 @@ router.get('/api/state', requireAuth, (req, res) => {
 
 router.post('/api/quant/run', requireAuth, (req, res) => {
   const cfg = db.getBotConfig(req.user.id);
-  quantReport = runQuantBacktest(marketCandles, cfg.stakeValue || 20);
+  const hasLive = Date.now() - lastWorkerHeartbeatTs < 20000 && liveWorkerSymbols.size > 0;
+  quantReport = runQuantBacktest(marketCandles, cfg.stakeValue || 20, hasLive ? liveWorkerSymbols : null);
   res.json({ ok: true, quantReport });
 });
 
@@ -586,7 +587,7 @@ router.post('/api/worker/candles', requireWorkerAuth, (req, res) => {
   }
   marketCandles[symbol] = candles.slice(-500);
   latestAnalysis[symbol] = analyzeAsset(asset, marketCandles[symbol]);
-  quantReport = runQuantBacktest(marketCandles, 20);
+  quantReport = runQuantBacktest(marketCandles, 20, liveWorkerSymbols);
   res.json({ ok: true, symbol });
 });
 
@@ -683,11 +684,14 @@ function broadcast(payload) {
 }
 
 // Loop en tiempo real cada 2s
+let lastEvaluatedMinute = 0;
 setInterval(() => {
   const now = new Date();
   const sec = now.getSeconds();
   const currentMinute = Math.floor(now.getTime() / 60000) * 60000;
-  const isCandleClose = sec < 2;
+  // Evaluar exactamente 1 vez por minuto cuando sec >= 5 (después de recibir velas cerradas del worker)
+  const isCandleClose = currentMinute > lastEvaluatedMinute && sec >= 5;
+  if (isCandleClose) lastEvaluatedMinute = currentMinute;
 
   const hasLiveWorker = Date.now() - lastWorkerHeartbeatTs < 20000 && liveWorkerSymbols.size > 0;
   const activePool = hasLiveWorker ? ASSETS.filter(a => liveWorkerSymbols.has(a.symbol)) : ASSETS;
@@ -727,7 +731,7 @@ setInterval(() => {
   });
 
   if (isCandleClose) {
-    quantReport = runQuantBacktest(marketCandles, 20);
+    quantReport = runQuantBacktest(marketCandles, 20, hasLiveWorker ? liveWorkerSymbols : null);
     const triggered = [];
     activePool.forEach(asset => {
       const info = latestAnalysis[asset.symbol];
@@ -746,6 +750,8 @@ setInterval(() => {
         });
       });
     });
+
+    console.log(`[QUANT] Ciclo ${now.toTimeString().slice(0, 5)} | Activos: ${activePool.length} | Calificados: ${quantReport.topPairs.length} | Señales: ${triggered.length}`);
 
     if (triggered.length > 0) {
       recentSignals = [...triggered.slice(0, 6), ...recentSignals].slice(0, 12);
@@ -769,6 +775,7 @@ setInterval(() => {
         ) {
           cfg.isRunning = false;
           db.saveBotConfig(u.id, cfg);
+          console.log(`[BOT] Cortacircuitos pausó a ${u.email} (PnL: ${stats.pnl}, Ops: ${stats.tradesCount})`);
           return;
         }
 
@@ -801,6 +808,7 @@ setInterval(() => {
         assetCooldowns[`${u.id}:${match.symbol}`] = Date.now() + 4 * 60000;
 
         if (u.brokerProvider === 'IQ Option (Worker)') {
+          console.log(`[BOT] Orden enviada -> ${match.symbol} ${match.direction} $${stake} (${match.strategyName})`);
           workerQueues[u.id] = workerQueues[u.id] || [];
           workerQueues[u.id].push({
             orderId: `ord_${Date.now()}_${u.id}`,

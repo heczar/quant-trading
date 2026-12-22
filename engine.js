@@ -262,10 +262,12 @@ function analyzeAsset(asset, candles) {
 }
 
 // Backtester Walk-Forward sobre velas reales / históricas
-function runQuantBacktest(marketCandles, stake = 20) {
+function runQuantBacktest(marketCandles, stake = 20, allowedSymbols = null) {
   const matrix = [];
+  const allowedSet = allowedSymbols ? new Set(allowedSymbols) : null;
 
   ASSETS.forEach(asset => {
+    if (allowedSet && allowedSet.size > 0 && !allowedSet.has(asset.symbol)) return;
     const candles = marketCandles[asset.symbol] || [];
     if (candles.length < 40) return;
 
