@@ -366,7 +366,7 @@ router.get('/api/state', requireAuth, (req, res) => {
   const trades = db.getTrades(user.id);
   const sessionStats = getSessionStats(trades, botConfig.accountMode, plan.capital);
 
-  const hasLiveWorker = Date.now() - lastWorkerHeartbeatTs < 20000 && liveWorkerSymbols.size > 0;
+  const hasLiveWorker = Date.now() - lastWorkerHeartbeatTs < 45000 && liveWorkerSymbols.size > 0;
   const activePool = hasLiveWorker ? ASSETS.filter(a => liveWorkerSymbols.has(a.symbol)) : ASSETS;
 
   res.json({
@@ -392,7 +392,7 @@ router.get('/api/state', requireAuth, (req, res) => {
 
 router.post('/api/quant/run', requireAuth, (req, res) => {
   const cfg = db.getBotConfig(req.user.id);
-  const hasLive = Date.now() - lastWorkerHeartbeatTs < 20000 && liveWorkerSymbols.size > 0;
+  const hasLive = Date.now() - lastWorkerHeartbeatTs < 45000 && liveWorkerSymbols.size > 0;
   quantReport = runQuantBacktest(marketCandles, cfg.stakeValue || 20, hasLive ? liveWorkerSymbols : null);
   res.json({ ok: true, quantReport });
 });
@@ -693,7 +693,7 @@ setInterval(() => {
   const isCandleClose = currentMinute > lastEvaluatedMinute && sec >= 5;
   if (isCandleClose) lastEvaluatedMinute = currentMinute;
 
-  const hasLiveWorker = Date.now() - lastWorkerHeartbeatTs < 20000 && liveWorkerSymbols.size > 0;
+  const hasLiveWorker = Date.now() - lastWorkerHeartbeatTs < 45000 && liveWorkerSymbols.size > 0;
   const activePool = hasLiveWorker ? ASSETS.filter(a => liveWorkerSymbols.has(a.symbol)) : ASSETS;
 
   scanIndex = (scanIndex + 1) % Math.max(activePool.length, 1);
@@ -759,6 +759,9 @@ setInterval(() => {
 
       // Evaluar ejecución para cada usuario con bot encendido
       const activeUsers = db.getAllActiveBotUsers();
+      if (activeUsers.length === 0) {
+        console.log(`[BOT] ${triggered.length} señal(es) detectada(s) (${triggered.map(s => s.symbol).join(', ')}), pero el Bot está APAGADO en la web.`);
+      }
       activeUsers.forEach(u => {
         const cfg = u.botConfig;
         if (!cfg.isRunning) return;
@@ -775,25 +778,45 @@ setInterval(() => {
         ) {
           cfg.isRunning = false;
           db.saveBotConfig(u.id, cfg);
-          console.log(`[BOT] Cortacircuitos pausó a ${u.email} (PnL: ${stats.pnl}, Ops: ${stats.tradesCount})`);
+          console.log(`[BOT] Cortacircuitos pausó a ${u.email} (PnL: ${stats.pnl}, Ops: ${stats.tradesCount}/${cfg.maxTradesDay})`);
           return;
         }
 
         const workerOpen = u.brokerProvider === 'IQ Option (Worker)' ? (workerStatuses[u.id]?.openAssets || []) : [];
         const nowTs = Date.now();
+        const skipReasons = [];
         const match = triggered.find(s => {
-          if (cfg.marketFilter === 'normal' && s.market !== 'normal') return false;
-          if (cfg.marketFilter === 'otc' && s.market !== 'otc') return false;
-          if ((assetCooldowns[`${u.id}:${s.symbol}`] || 0) > nowTs) return false;
+          if (cfg.marketFilter === 'normal' && s.market !== 'normal') {
+            skipReasons.push(`${s.symbol}: filtro=Normal (activo es ${s.market})`);
+            return false;
+          }
+          if (cfg.marketFilter === 'otc' && s.market !== 'otc') {
+            skipReasons.push(`${s.symbol}: filtro=OTC (activo es ${s.market})`);
+            return false;
+          }
+          if ((assetCooldowns[`${u.id}:${s.symbol}`] || 0) > nowTs) {
+            skipReasons.push(`${s.symbol}: en cooldown`);
+            return false;
+          }
           if (u.brokerProvider === 'IQ Option (Worker)' && workerOpen.length > 0 && !workerOpen.includes(s.symbol)) {
+            skipReasons.push(`${s.symbol}: cerrado en IQ`);
             return false;
           }
           if (cfg.autoQuant && quantReport.topPairs.length > 0) {
-            return quantReport.topPairs.some(tp => tp.symbol === s.symbol && tp.strategyId === s.strategyId);
+            const ok = quantReport.topPairs.some(tp => tp.symbol === s.symbol && tp.strategyId === s.strategyId);
+            if (!ok) skipReasons.push(`${s.symbol} (${s.strategyName}): fuera de TopPairs`);
+            return ok;
           }
-          return cfg.enabledStrategies.includes(s.strategyId);
+          const stratOk = cfg.enabledStrategies.includes(s.strategyId);
+          if (!stratOk) skipReasons.push(`${s.symbol}: estrategia ${s.strategyId} desactivada`);
+          return stratOk;
         });
-        if (!match) return;
+        if (!match) {
+          if (skipReasons.length > 0) {
+            console.log(`[BOT] Señal omitida (${u.email}): ${skipReasons.slice(0, 3).join(' | ')}`);
+          }
+          return;
+        }
 
         const refBal = cfg.accountMode === 'real' ? u.realBalance : u.demoBalance;
         let stake = Number(cfg.stakeValue || 20);
