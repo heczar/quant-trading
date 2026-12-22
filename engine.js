@@ -180,14 +180,12 @@ function analyzeAsset(asset, candles) {
   const body = Math.abs(last.close - last.open);
   const lowerWick = Math.min(last.open, last.close) - last.low;
   const upperWick = last.high - Math.max(last.open, last.close);
-  const prevCandle = candles[candles.length - 2] || last;
-  const prevBody = Math.abs(prevCandle.close - prevCandle.open);
-  // Confirmación real: rechazo con mecha >= 1.0x cuerpo o vela de giro con cuerpo >= 45% de la vela previa
-  const bullConfirm = (last.close > last.open && (body >= prevBody * 0.45 || lowerWick >= body * 0.8)) || lowerWick >= Math.max(body, lastRange * 0.35);
-  const bearConfirm = (last.close < last.open && (body >= prevBody * 0.45 || upperWick >= body * 0.8)) || upperWick >= Math.max(body, lastRange * 0.35);
+  // Confirmación de giro: vela a favor o mecha de rechazo >= 65% del cuerpo
+  const bullConfirm = last.close > last.open || lowerWick >= Math.max(body * 0.65, lastRange * 0.30);
+  const bearConfirm = last.close < last.open || upperWick >= Math.max(body * 0.65, lastRange * 0.30);
   const strongDowntrend = ema9 < ema21 && last.close < ema9;
   const strongUptrend = ema9 > ema21 && last.close > ema9;
-  const isExotic = /THB|NGN|INR|PLN/i.test(asset.symbol);
+  const isExotic = /THB/i.test(asset.symbol);
 
   const canTakeReversal = (dir) => {
     if (isDeadDoji || isExotic) return false;
@@ -196,13 +194,13 @@ function analyzeAsset(asset, candles) {
   };
 
   if (!regInfo.volatilityAlert) {
-    if (last.close >= bb.upper && rsi >= 68 && canTakeReversal('PUT')) {
+    if (last.close >= bb.upper && rsi >= 67 && canTakeReversal('PUT')) {
       signals.push({ strategyId: 'bb_rsi', strategyName: 'Bollinger + RSI', direction: 'PUT' });
-    } else if (last.close <= bb.lower && rsi <= 32 && canTakeReversal('CALL')) {
+    } else if (last.close <= bb.lower && rsi <= 33 && canTakeReversal('CALL')) {
       signals.push({ strategyId: 'bb_rsi', strategyName: 'Bollinger + RSI', direction: 'CALL' });
     }
 
-    if (sr.nearZone && ((last.close >= bb.upper * 0.9995 && rsi >= 65) || (last.close <= bb.lower * 1.0005 && rsi <= 35)) && canTakeReversal(sr.nearSide)) {
+    if (sr.nearZone && ((last.close >= bb.upper * 0.9995 && rsi >= 64) || (last.close <= bb.lower * 1.0005 && rsi <= 36)) && canTakeReversal(sr.nearSide)) {
       signals.push({
         strategyId: 'bb_rsi_zone',
         strategyName: 'Confluencia BB+RSI en zona',
@@ -210,7 +208,7 @@ function analyzeAsset(asset, candles) {
       });
     }
 
-    if (sr.nearZone && sr.rawTouches >= 3 && ((sr.nearSide === 'CALL' && rsi <= 36) || (sr.nearSide === 'PUT' && rsi >= 64)) && canTakeReversal(sr.nearSide)) {
+    if (sr.nearZone && sr.rawTouches >= 3 && ((sr.nearSide === 'CALL' && rsi <= 38) || (sr.nearSide === 'PUT' && rsi >= 62)) && canTakeReversal(sr.nearSide)) {
       signals.push({
         strategyId: 'support_resistance',
         strategyName: 'Soportes y resistencias',
@@ -218,7 +216,7 @@ function analyzeAsset(asset, candles) {
       });
     }
 
-    if (sr.nearZone && sr.rawTouches >= 3 && ((sr.nearSide === 'CALL' && rsi <= 42) || (sr.nearSide === 'PUT' && rsi >= 58)) && canTakeReversal(sr.nearSide)) {
+    if (sr.nearZone && sr.rawTouches >= 3 && ((sr.nearSide === 'CALL' && rsi <= 46) || (sr.nearSide === 'PUT' && rsi >= 54)) && canTakeReversal(sr.nearSide)) {
       signals.push({
         strategyId: 'third_touch',
         strategyName: 'Tercer toque',
@@ -306,8 +304,7 @@ function runQuantBacktest(marketCandles, stake = 20) {
       const netPnl = st.grossWin - st.grossLoss;
       const expectancy = netPnl / total;
       const profitFactor = st.grossLoss > 0 ? st.grossWin / st.grossLoss : st.grossWin > 0 ? 9.99 : 0;
-      const regimeOk = currentInfo.regime === s.preferredRegime || s.id === 'ema_cross' || currentInfo.regime === 'Lateral';
-      const qualified = total >= 5 && winRate >= 58 && expectancy > 0 && regimeOk;
+      const qualified = total >= 4 && winRate >= 56 && expectancy > 0;
 
       matrix.push({
         symbol: asset.symbol,
