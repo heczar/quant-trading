@@ -1,0 +1,13 @@
+node_modules/
+__pycache__/
+*.pyc
+.env
+worker/.env
+data/*.db
+data/*.db-journal
+data/*.db-wal
+build/
+dist/
+*.spec
+*.exe
+*.log

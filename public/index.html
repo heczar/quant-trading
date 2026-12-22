@@ -1,0 +1,812 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>QUANT · Futura Bot</title>
+  <meta name="description" content="QUANT: motor cuantitativo de señales en vivo, detección de régimen, backtesting automático y ejecución inteligente." />
+  <meta name="theme-color" content="#8b5cf6" />
+  <link rel="manifest" href="/futuretrade/manifest.webmanifest" />
+  <link rel="icon" type="image/jpeg" href="/futuretrade/assets/logo.jpg" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600;700&family=Outfit:wght@600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/futuretrade/styles.css" />
+</head>
+<body>
+  <div class="ambient-glow ambient-glow-violet"></div>
+  <div class="ambient-glow ambient-glow-cyan"></div>
+
+  <!-- ==================== PANTALLA DE ACCESO (ANTES DEL PANEL) ==================== -->
+  <section id="authGate" class="ft-auth-gate">
+    <div class="ft-auth-card">
+      <div class="ft-auth-brand">
+        <img src="/futuretrade/assets/logo.jpg" alt="QUANT Logo" class="ft-auth-logo" />
+        <div class="ft-brand-row" style="justify-content:center;margin-top:8px">
+          <span class="ft-brand-name">QUANT</span>
+          <span class="ft-badge-futura">FUTURA</span>
+        </div>
+        <p class="ft-muted" style="margin-top:4px">Motor Cuantitativo · futura.com.ve</p>
+      </div>
+
+      <div class="ft-auth-heading">
+        <h2 id="authTitle">Accede a QUANT</h2>
+        <p class="ft-muted">Inicia sesión con tu correo personal para operar en Demo o Real.</p>
+      </div>
+
+      <div class="ft-segmented" id="authModeToggle">
+        <button type="button" class="ft-seg-btn active" data-auth="login">Iniciar sesión</button>
+        <button type="button" class="ft-seg-btn" data-auth="register">Crear cuenta</button>
+      </div>
+
+      <button id="btnGoogleAuth" type="button" class="ft-btn-google">
+        <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+          <path fill="#EA4335" d="M12 10.2v3.9h5.5c-.2 1.3-1.5 3.9-5.5 3.9-3.3 0-6-2.7-6-6s2.7-6 6-6c1.9 0 3.1.8 3.8 1.5l2.6-2.5C16.7 3.4 14.6 2.5 12 2.5 6.8 2.5 2.5 6.8 2.5 12s4.3 9.5 9.5 9.5c5.5 0 9.1-3.9 9.1-9.3 0-.6-.1-1.1-.2-1.6H12z"/>
+        </svg>
+        <span>Continuar con Google</span>
+      </button>
+
+      <div class="ft-auth-divider"><span>o con tu correo</span></div>
+
+      <form id="authForm" class="ft-auth-form">
+        <div id="authRegisterFields" class="ft-form-grid-2 hidden">
+          <label class="ft-field">
+            <span>Nombre</span>
+            <input type="text" id="authName" placeholder="Tu nombre" />
+          </label>
+          <label class="ft-field">
+            <span>País</span>
+            <input type="text" id="authCountry" value="VE" maxlength="2" />
+          </label>
+        </div>
+
+        <label class="ft-field">
+          <span>Correo electrónico personal</span>
+          <input type="email" id="authEmail" placeholder="tu@correo.com" required />
+        </label>
+
+        <label class="ft-field">
+          <span>Contraseña</span>
+          <input type="password" id="authPassword" placeholder="Mínimo 6 caracteres" required minlength="6" />
+        </label>
+
+        <div id="authError" class="ft-auth-error hidden"></div>
+
+        <button id="authSubmitBtn" type="submit" class="ft-btn-primary full">Entrar al panel</button>
+      </form>
+
+      <p class="ft-muted ft-auth-foot">
+        Tus credenciales de broker se almacenan cifradas (AES-256-GCM). Operar opciones binarias conlleva riesgo de capital.
+      </p>
+    </div>
+  </section>
+
+  <!-- ==================== APLICATIVO PRINCIPAL ==================== -->
+  <div id="appShell" class="hidden">
+  <!-- Topbar estilo Futura -->
+  <header class="ft-topbar">
+    <div class="ft-topbar-inner">
+      <div class="ft-brand">
+        <div class="ft-logo-wrap" aria-hidden="true">
+          <svg viewBox="0 0 40 40" class="ft-logo-svg">
+            <defs>
+              <linearGradient id="ftGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                <stop offset="0%" stop-color="#8b5cf6" />
+                <stop offset="55%" stop-color="#06b6d4" />
+                <stop offset="100%" stop-color="#d9f99d" />
+              </linearGradient>
+            </defs>
+            <rect x="2" y="2" width="36" height="36" rx="10" fill="#07080f" stroke="rgba(255,255,255,0.18)" stroke-width="1.2"/>
+            <!-- Monograma Q + Vela Quant -->
+            <circle cx="19" cy="19" r="9.5" fill="none" stroke="url(#ftGrad)" stroke-width="3" />
+            <line x1="19" y1="11" x2="19" y2="27" stroke="url(#ftGrad)" stroke-width="1.8" stroke-linecap="round"/>
+            <rect x="16.8" y="15" width="4.4" height="8" rx="1.2" fill="url(#ftGrad)"/>
+            <path d="M23 23 L30 30" stroke="url(#ftGrad)" stroke-width="3" stroke-linecap="round"/>
+          </svg>
+        </div>
+        <div class="ft-brand-text">
+          <div class="ft-brand-row">
+            <span class="ft-brand-name">QUANT</span>
+            <span class="ft-badge-futura">FUTURA</span>
+          </div>
+          <span class="ft-brand-sub">Sistema Cuantitativo</span>
+        </div>
+      </div>
+
+      <div class="ft-top-status">
+        <span id="wsStatusPill" class="ft-status-pill">
+          <span class="dot-live"></span> En vivo
+        </span>
+        <span id="headerBalancePill" class="ft-balance-pill">1.016,60 USD</span>
+      </div>
+    </div>
+  </header>
+
+  <main class="ft-main">
+    <!-- Banner superior de estado / acceso rápido -->
+    <section class="ft-mode-banner" id="topModeBanner">
+      <div class="ft-mode-banner-text">
+        <span class="ft-mode-tag" id="bannerModeLabel">Cuenta Demo</span>
+        <span class="ft-mode-desc" id="bannerModeDesc">Simulador en tiempo real · 6 estrategias activables</span>
+      </div>
+      <button class="ft-btn-pill" id="btnQuickAccount" type="button">Configurar</button>
+    </section>
+
+    <!-- ==================== TAB 1: SEÑALES ==================== -->
+    <section id="tab-senales" class="ft-tab active">
+      <div class="ft-page-head">
+        <span class="ft-eyebrow">QUANT <span class="ft-badge-inline">BOT</span></span>
+        <h1>Señales</h1>
+      </div>
+
+      <button id="btnToggleBotMain" class="ft-hero-cta" type="button">
+        <span class="ft-play-circle" id="heroPlayIcon">▶</span>
+        <span class="ft-hero-cta-text">
+          <strong id="heroBotTitle">Encender bot</strong>
+          <small id="heroBotSub">Cuenta Demo · 1m</small>
+        </span>
+      </button>
+
+      <div class="ft-kpi-grid-3">
+        <div class="ft-card ft-kpi">
+          <span class="ft-kpi-label">RESULTADO SESIÓN</span>
+          <strong class="ft-kpi-value" id="kpiSessionPnl">—</strong>
+        </div>
+        <div class="ft-card ft-kpi">
+          <span class="ft-kpi-label">CRECIMIENTO SESIÓN</span>
+          <strong class="ft-kpi-value" id="kpiSessionGrowth">—</strong>
+        </div>
+        <div class="ft-card ft-kpi">
+          <span class="ft-kpi-label">PRÓXIMA VELA</span>
+          <strong class="ft-kpi-value mono" id="kpiNextCandle">0:59</strong>
+        </div>
+      </div>
+
+      <div class="ft-card ft-scanner-card">
+        <div class="ft-scanner-head">
+          <div class="ft-scanner-status">
+            <span class="dot-live"></span>
+            <span id="scannerTitle">BOT ESCANEANDO</span>
+          </div>
+          <span class="ft-muted mono" id="scannerMeta">16 activos · M1</span>
+        </div>
+        <canvas id="scannerChart" width="880" height="220"></canvas>
+        <div class="ft-scanner-foot">
+          <span class="ft-muted">Analizando</span>
+          <strong class="ft-accent-cyan" id="scannerCurrentAsset">USDNGN OTC</strong>
+        </div>
+      </div>
+
+      <div class="ft-card ft-switch-row">
+        <div>
+          <strong>Escáner automático</strong>
+          <p class="ft-muted">El bot evalúa y opera las señales de todos tus activos habilitados.</p>
+        </div>
+        <label class="ft-switch">
+          <input type="checkbox" id="toggleAutoScanner" checked />
+          <span class="ft-slider"></span>
+        </label>
+      </div>
+
+      <div class="ft-section-head">
+        <h2>Señales de la última vela</h2>
+        <span class="ft-muted mono" id="signalsSubMeta">Demo · M1</span>
+      </div>
+      <div id="signalsGrid" class="ft-signals-grid"></div>
+    </section>
+
+    <!-- ==================== TAB 2: ANALIZAR ==================== -->
+    <section id="tab-analizar" class="ft-tab">
+      <div class="ft-page-head">
+        <span class="ft-eyebrow">QUANT <span class="ft-badge-inline">BOT</span></span>
+        <h1>Analizar en vivo</h1>
+      </div>
+
+      <button id="btnToggleBotAnalyze" class="ft-hero-cta" type="button">
+        <span class="ft-play-circle" id="analyzePlayIcon">▶</span>
+        <span class="ft-hero-cta-text">
+          <strong id="analyzeBotTitle">Encender bot</strong>
+          <small id="analyzeBotSub">Cuenta Demo · 1m</small>
+        </span>
+      </button>
+
+      <div class="ft-card ft-forming-card">
+        <div class="ft-forming-head">
+          <span class="ft-forming-title"><span class="dot-live"></span> Formándose ahora</span>
+          <span class="ft-muted" id="formingStrategiesLabel">Bollinger + RSI, Soportes y resistencias, Tercer toque</span>
+        </div>
+        <p class="ft-muted" id="formingAssetsText">Evaluando patrones al cierre de cada vela.</p>
+      </div>
+
+      <div class="ft-segmented" id="analyzeMarketToggle">
+        <button type="button" class="ft-seg-btn active" data-market="normal">Normal</button>
+        <button type="button" class="ft-seg-btn" data-market="otc">OTC</button>
+      </div>
+
+      <div id="analyzeAssetPills" class="ft-asset-pills"></div>
+
+      <div class="ft-card ft-scanner-card">
+        <div class="ft-scanner-head">
+          <strong id="analyzeSelectedSymbol">EURUSD</strong>
+          <span class="ft-muted mono" id="analyzeSelectedPrice">—</span>
+        </div>
+        <canvas id="analyzeChart" width="880" height="240"></canvas>
+        <div class="ft-scanner-foot">
+          <span class="dot-live"></span>
+          <span class="ft-muted">En vivo · se recalcula al cierre de cada vela</span>
+        </div>
+      </div>
+
+      <div class="ft-kpi-grid-2">
+        <div class="ft-card ft-kpi">
+          <span class="ft-kpi-label">TENDENCIA</span>
+          <strong class="ft-kpi-value" id="anTrend">—</strong>
+        </div>
+        <div class="ft-card ft-kpi">
+          <span class="ft-kpi-label">BOLLINGER</span>
+          <strong class="ft-kpi-value" id="anBollinger">—</strong>
+        </div>
+        <div class="ft-card ft-kpi">
+          <span class="ft-kpi-label">RSI (14)</span>
+          <strong class="ft-kpi-value" id="anRsi">—</strong>
+        </div>
+        <div class="ft-card ft-kpi">
+          <span class="ft-kpi-label">ZONA MÁS CERCANA</span>
+          <strong class="ft-kpi-value" id="anZone">—</strong>
+        </div>
+      </div>
+
+      <div class="ft-card ft-reading-card">
+        <div>
+          <span class="ft-muted">Lectura del bot ahora</span>
+          <h3 id="anReadingTitle">Sin señal</h3>
+          <p class="ft-muted" id="anReadingDesc">El bot espera que se forme un patrón en este activo.</p>
+        </div>
+        <span class="ft-reading-badge" id="anReadingBadge">Sin señal ahora</span>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 3: BOT ==================== -->
+    <section id="tab-bot" class="ft-tab">
+      <div class="ft-page-head">
+        <span class="ft-eyebrow">QUANT <span class="ft-badge-inline">BOT</span></span>
+        <h1>Control del bot</h1>
+      </div>
+
+      <button id="btnToggleBotControl" class="ft-hero-cta" type="button">
+        <span class="ft-play-circle" id="controlPlayIcon">▶</span>
+        <span class="ft-hero-cta-text">
+          <strong id="controlBotTitle">Encender bot</strong>
+          <small id="controlBotSub">Cuenta Demo · 1m</small>
+        </span>
+      </button>
+
+      <div class="ft-section-head">
+        <h2>Tu bot en la sesión</h2>
+        <span class="ft-muted" id="botSessionBalanceMeta">en cuenta Demo de 1.000 USD</span>
+      </div>
+
+      <div class="ft-kpi-grid-2">
+        <div class="ft-card ft-kpi">
+          <span class="ft-kpi-label">RESULTADO DE TU BOT</span>
+          <strong class="ft-kpi-value" id="botKpiPnl">—</strong>
+        </div>
+        <div class="ft-card ft-kpi">
+          <span class="ft-kpi-label">ENTRADAS GANADAS</span>
+          <strong class="ft-kpi-value" id="botKpiWins">0 de 0</strong>
+        </div>
+        <div class="ft-card ft-kpi">
+          <span class="ft-kpi-label">ENTRADAS DE HOY</span>
+          <strong class="ft-kpi-value" id="botKpiToday">0 de 6</strong>
+        </div>
+      </div>
+
+      <div class="ft-section-head">
+        <h2>Todas las entradas de hoy</h2>
+      </div>
+      <div class="ft-card ft-table-wrap">
+        <table class="ft-table">
+          <thead>
+            <tr>
+              <th>Día y hora</th>
+              <th>Activo</th>
+              <th>Dir.</th>
+              <th>Monto</th>
+              <th>Resultado</th>
+            </tr>
+          </thead>
+          <tbody id="botTradesTable"></tbody>
+        </table>
+      </div>
+
+      <div class="ft-section-head">
+        <h2>Así le habría ido a tu bot hoy</h2>
+        <span class="ft-muted">Simulación desde las 00:00 con tu configuración</span>
+      </div>
+      <div class="ft-kpi-grid-3">
+        <div class="ft-card ft-kpi">
+          <span class="ft-kpi-label">OPERACIONES</span>
+          <strong class="ft-kpi-value" id="btOps">0</strong>
+        </div>
+        <div class="ft-card ft-kpi">
+          <span class="ft-kpi-label">GANADAS / PERDIDAS</span>
+          <strong class="ft-kpi-value" id="btWinLoss">0 / 0</strong>
+        </div>
+        <div class="ft-card ft-kpi">
+          <span class="ft-kpi-label">RESULTADO</span>
+          <strong class="ft-kpi-value" id="btPnl">0,00 USD</strong>
+        </div>
+        <div class="ft-card ft-kpi">
+          <span class="ft-kpi-label">SALDO FINAL</span>
+          <strong class="ft-kpi-value" id="btBalance">1.000,00 USD</strong>
+        </div>
+      </div>
+      <p class="ft-muted ft-bt-note" id="btReason"></p>
+
+      <!-- Modo Automático Quant + Matriz Walk-Forward -->
+      <div class="ft-card ft-config-block" style="border-color:rgba(6,182,212,0.4)">
+        <div class="ft-switch-row-plain">
+          <div>
+            <strong>⚡ Modo Automático Quant (IA Cuantitativa)</strong>
+            <p class="ft-muted">Filtra automáticamente por régimen de mercado, pausa en alta volatilidad y opera solo pares con Esperanza Matemática positiva.</p>
+          </div>
+          <label class="ft-switch">
+            <input type="checkbox" id="cfgAutoQuant" checked />
+            <span class="ft-slider"></span>
+          </label>
+        </div>
+        <div class="ft-row-between">
+          <span class="ft-muted" id="quantSummaryLabel">Analizando pares calificados...</span>
+          <button id="btnRunQuant" class="ft-btn-outline small" type="button">Recalcular Backtest</button>
+        </div>
+        <div class="ft-table-wrap" style="border:1px solid var(--border-subtle);border-radius:10px">
+          <table class="ft-table">
+            <thead>
+              <tr>
+                <th>Activo / Estrategia</th>
+                <th>Régimen</th>
+                <th>Win Rate</th>
+                <th>Expectancy</th>
+                <th>Estado</th>
+              </tr>
+            </thead>
+            <tbody id="quantMatrixTable"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Configuración del Bot -->
+      <div class="ft-card ft-config-block">
+        <span class="ft-kpi-label">CUENTA</span>
+        <div class="ft-segmented" id="cfgAccountMode">
+          <button type="button" class="ft-seg-btn active" data-val="demo">Demo</button>
+          <button type="button" class="ft-seg-btn" data-val="real">Real</button>
+        </div>
+        <div class="ft-account-status-box" id="cfgAccountBox">
+          <strong>Operando en cuenta DEMO</strong>
+          <span id="cfgAccountBalance">Saldo: 1.016,60 USD</span>
+        </div>
+      </div>
+
+      <div class="ft-card ft-config-block">
+        <span class="ft-kpi-label">QUÉ SEÑALES OPERA</span>
+        <div class="ft-segmented" id="cfgSignalSource">
+          <button type="button" class="ft-seg-btn active" data-val="scanner">Escáner automático</button>
+          <button type="button" class="ft-seg-btn" data-val="scheduled">Señales programadas</button>
+        </div>
+        <p class="ft-muted" id="cfgSignalDesc">El bot busca señales en todos los activos con las estrategias que elijas.</p>
+      </div>
+
+      <div class="ft-kpi-grid-2">
+        <div class="ft-card ft-config-block">
+          <span class="ft-kpi-label">TEMPORALIDAD (VELA Y VENCIMIENTO)</span>
+          <div class="ft-pill-group" id="cfgTimeframe">
+            <button type="button" class="ft-chip-btn active" data-val="1m">1m</button>
+            <button type="button" class="ft-chip-btn" data-val="2m">2m</button>
+            <button type="button" class="ft-chip-btn" data-val="3m">3m</button>
+            <button type="button" class="ft-chip-btn" data-val="4m">4m</button>
+            <button type="button" class="ft-chip-btn" data-val="5m">5m</button>
+          </div>
+        </div>
+        <div class="ft-card ft-config-block">
+          <span class="ft-kpi-label">MERCADO</span>
+          <div class="ft-segmented" id="cfgMarketFilter">
+            <button type="button" class="ft-seg-btn" data-val="normal">Normal</button>
+            <button type="button" class="ft-seg-btn" data-val="otc">OTC</button>
+            <button type="button" class="ft-seg-btn active" data-val="ambos">Ambos</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="ft-card ft-config-block">
+        <span class="ft-kpi-label">ESTRATEGIAS</span>
+        <div id="cfgStrategiesList" class="ft-strategies-toggle-list"></div>
+      </div>
+
+      <!-- Gales / Martingala -->
+      <div class="ft-card ft-config-block">
+        <div class="ft-switch-row-plain">
+          <div>
+            <strong>Gales</strong>
+            <p class="ft-muted">Si pierde, vuelve a entrar en la vela siguiente (mismo activo y dirección) multiplicando el monto.</p>
+          </div>
+          <label class="ft-switch">
+            <input type="checkbox" id="cfgGaleEnabled" />
+            <span class="ft-slider"></span>
+          </label>
+        </div>
+
+        <span class="ft-kpi-label">CANTIDAD DE GALES</span>
+        <div class="ft-segmented" id="cfgGaleCount">
+          <button type="button" class="ft-seg-btn" data-val="1">1 gale</button>
+          <button type="button" class="ft-seg-btn active" data-val="2">2 gales</button>
+          <button type="button" class="ft-seg-btn" data-val="3">3 gales</button>
+        </div>
+
+        <span class="ft-kpi-label">MULTIPLICADOR</span>
+        <div class="ft-segmented" id="cfgGaleMultiplier">
+          <button type="button" class="ft-seg-btn" data-val="2.0">x2,0</button>
+          <button type="button" class="ft-seg-btn active" data-val="2.2">x2,2</button>
+          <button type="button" class="ft-seg-btn" data-val="2.5">x2,5</button>
+          <button type="button" class="ft-seg-btn" data-val="3.0">x3,0</button>
+        </div>
+
+        <div class="ft-switch-row-plain">
+          <div>
+            <strong>Gale inteligente</strong>
+            <p class="ft-muted">Solo ejecuta gale si la vela mantiene el patrón técnico.</p>
+          </div>
+          <label class="ft-switch">
+            <input type="checkbox" id="cfgSmartGale" />
+            <span class="ft-slider"></span>
+          </label>
+        </div>
+
+        <div class="ft-switch-row-plain">
+          <div>
+            <strong>Ciclos</strong>
+            <p class="ft-muted">Apagados: después de perder, la próxima entrada vuelve al monto base.</p>
+          </div>
+          <label class="ft-switch">
+            <input type="checkbox" id="cfgCyclesEnabled" />
+            <span class="ft-slider"></span>
+          </label>
+        </div>
+
+        <div class="ft-gale-warning" id="galeRiskWarning"></div>
+      </div>
+
+      <!-- Gestión de riesgo -->
+      <div class="ft-card ft-config-block">
+        <span class="ft-kpi-label">GESTIÓN DE RIESGO (USD)</span>
+        <div class="ft-row-between">
+          <strong>Monto por entrada</strong>
+          <div class="ft-segmented small" id="cfgStakeMode">
+            <button type="button" class="ft-seg-btn active" data-val="kelly">Kelly Quant</button>
+            <button type="button" class="ft-seg-btn" data-val="fixed">Monto fijo</button>
+            <button type="button" class="ft-seg-btn" data-val="percent">% cuenta</button>
+          </div>
+        </div>
+
+        <div class="ft-form-grid-2">
+          <label class="ft-field">
+            <span>Monto por entrada</span>
+            <input type="number" id="cfgStakeValue" min="1" step="0.5" value="20" />
+          </label>
+          <label class="ft-field">
+            <span>Máx. operaciones por día</span>
+            <input type="number" id="cfgMaxTradesDay" min="1" max="100" value="6" />
+          </label>
+          <label class="ft-field">
+            <span>Máx. abiertas a la vez</span>
+            <input type="number" id="cfgMaxConcurrent" min="1" max="10" value="2" />
+          </label>
+          <label class="ft-field">
+            <span>Stop de pérdida diario</span>
+            <input type="number" id="cfgDailyStopLoss" min="1" step="1" value="60" />
+          </label>
+          <label class="ft-field">
+            <span>Meta de ganancia diaria</span>
+            <input type="number" id="cfgDailyTakeProfit" min="1" step="1" value="80" />
+          </label>
+        </div>
+
+        <button id="btnSaveBotConfig" class="ft-btn-primary full" type="button">Guardar</button>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 4: PLAN ==================== -->
+    <section id="tab-plan" class="ft-tab">
+      <div class="ft-page-head">
+        <span class="ft-eyebrow">QUANT <span class="ft-badge-inline">BOT</span></span>
+        <h1>Mi plan de trading</h1>
+      </div>
+
+      <button id="btnSyncPlan" class="ft-card ft-sync-btn" type="button">
+        <span class="ft-sync-icon">↻</span>
+        <span>
+          <strong>Actualizar mi día</strong>
+          <small>Sincroniza tus operaciones y tu saldo</small>
+        </span>
+      </button>
+
+      <div class="ft-card ft-balance-card">
+        <div>
+          <span class="ft-muted">Saldo de la cuenta</span>
+          <strong class="ft-balance-big" id="planBalanceDisplay">1.016,60 USD</strong>
+        </div>
+        <button id="btnOpenManualModal" class="ft-btn-outline" type="button">Anotar</button>
+      </div>
+
+      <div class="ft-card ft-discipline-card">
+        <strong id="planStatusTitle" class="ft-text-win">Día limpio: arrancás de cero</strong>
+        <p class="ft-muted" id="planStatusSub">Repasá el checklist antes de la primera entrada.</p>
+        <div class="ft-meter-wrap">
+          <div class="ft-meter-bar"></div>
+          <div class="ft-meter-pointer" id="planMeterPointer" style="left: 4%;"></div>
+        </div>
+      </div>
+
+      <div class="ft-kpi-grid-3">
+        <div class="ft-card ft-kpi">
+          <span class="ft-kpi-label">Resultado hoy</span>
+          <strong class="ft-kpi-value" id="planKpiPnl">0,00 USD</strong>
+          <small class="ft-muted" id="planKpiStopMeta">stop -50,00 · meta +40,00</small>
+        </div>
+        <div class="ft-card ft-kpi">
+          <span class="ft-kpi-label">Operaciones</span>
+          <strong class="ft-kpi-value" id="planKpiOps">0 / 8</strong>
+          <small class="ft-muted" id="planKpiWinLoss">0 G · 0 P</small>
+        </div>
+        <div class="ft-card ft-kpi">
+          <span class="ft-kpi-label">Pérdidas seguidas</span>
+          <strong class="ft-kpi-value" id="planKpiLosses">0 / 2</strong>
+          <small class="ft-muted">al llegar, cerrás</small>
+        </div>
+      </div>
+
+      <h3 class="ft-plan-step">1 · Capital y riesgo</h3>
+      <div class="ft-card ft-config-block">
+        <span class="ft-kpi-label">CUENTA DEL PLAN</span>
+        <div class="ft-segmented" id="planAccountMode">
+          <button type="button" class="ft-seg-btn active" data-val="demo">Demo</button>
+          <button type="button" class="ft-seg-btn" data-val="real">Real</button>
+        </div>
+        <div class="ft-form-grid-2">
+          <label class="ft-field">
+            <span>Capital (USD)</span>
+            <input type="number" id="planCapital" step="0.01" />
+          </label>
+          <label class="ft-field">
+            <span>% de riesgo por entrada</span>
+            <input type="number" id="planRiskPct" step="0.5" />
+          </label>
+          <label class="ft-field">
+            <span>Stop del día (% del capital)</span>
+            <input type="number" id="planStopPct" step="0.5" />
+          </label>
+          <label class="ft-field">
+            <span>Meta del día (% del capital)</span>
+            <input type="number" id="planTargetPct" step="0.5" />
+          </label>
+        </div>
+      </div>
+
+      <h3 class="ft-plan-step">2 · Reglas</h3>
+      <div class="ft-card ft-config-block">
+        <span class="ft-kpi-label">ESTRATEGIAS QUE USO</span>
+        <div id="planStrategyChips" class="ft-pill-group wrap"></div>
+        <div class="ft-form-grid-2">
+          <label class="ft-field">
+            <span>Máx. operaciones por día</span>
+            <input type="number" id="planMaxTrades" min="1" />
+          </label>
+          <label class="ft-field">
+            <span>Pérdidas seguidas para cerrar</span>
+            <input type="number" id="planMaxLosses" min="1" />
+          </label>
+        </div>
+        <label class="ft-field">
+          <span>Horario en que opero</span>
+          <input type="text" id="planSchedule" placeholder="Ej.: 9:00 a 11:00 y 15:00 a 17:00" />
+        </label>
+        <label class="ft-field">
+          <span>Mis reglas personales</span>
+          <textarea id="planPersonalRules" rows="2"></textarea>
+        </label>
+        <button id="btnSavePlan" class="ft-btn-primary full" type="button">Guardar mi plan</button>
+      </div>
+
+      <div class="ft-section-head">
+        <h3 class="ft-plan-step">3 · Checklist antes de entrar</h3>
+        <span class="ft-muted mono" id="checklistCounter">0/7</span>
+      </div>
+      <div id="planChecklist" class="ft-card ft-checklist"></div>
+
+      <div class="ft-section-head">
+        <h3 class="ft-plan-step">4 · Registro de hoy</h3>
+        <span class="ft-muted">bot + manuales</span>
+      </div>
+      <button id="btnAddManualTrade" class="ft-card ft-add-manual-btn" type="button">+ Anotar una entrada manual</button>
+      <div id="planTodayLog" class="ft-card ft-table-wrap"></div>
+
+      <h3 class="ft-plan-step">5 · Resumen de los últimos 7 días</h3>
+      <div id="planWeeklySummary" class="ft-card ft-config-block"></div>
+    </section>
+
+    <!-- ==================== TAB 5: RANKING ==================== -->
+    <section id="tab-ranking" class="ft-tab">
+      <div class="ft-page-head">
+        <span class="ft-eyebrow">QUANT <span class="ft-badge-inline">BOT</span></span>
+        <h1>Ranking semanal</h1>
+      </div>
+
+      <div class="ft-segmented" id="rankingPeriodToggle">
+        <button type="button" class="ft-seg-btn active" data-period="this">Esta semana</button>
+        <button type="button" class="ft-seg-btn" data-period="last">Semana pasada</button>
+      </div>
+
+      <p class="ft-muted ft-ranking-sub">Volumen operado normalizado a <strong>USD</strong> · cierra el domingo a las 23:59.</p>
+      <div id="rankingList" class="ft-ranking-list"></div>
+    </section>
+
+    <!-- ==================== TAB 6: SOCIAL ==================== -->
+    <section id="tab-social" class="ft-tab">
+      <div class="ft-page-head">
+        <span class="ft-eyebrow">QUANT <span class="ft-badge-inline">BOT</span></span>
+        <h1>Social</h1>
+      </div>
+      <p class="ft-muted">Las estrategias más elegidas por la comunidad en los últimos 7 días. Tocá <strong>Probar</strong> para sumarla a tu bot.</p>
+      <div id="socialList" class="ft-social-list"></div>
+    </section>
+
+    <!-- ==================== TAB 7: CUENTA ==================== -->
+    <section id="tab-cuenta" class="ft-tab">
+      <div class="ft-page-head">
+        <span class="ft-eyebrow">QUANT <span class="ft-badge-inline">BOT</span></span>
+        <h1>Mi cuenta</h1>
+      </div>
+
+      <div class="ft-card ft-account-hero">
+        <img src="/futuretrade/assets/logo.jpg" alt="Logo FutureTrade" class="ft-account-logo" />
+        <div>
+          <strong id="accUserName">Heczar</strong>
+          <span class="ft-muted" id="accPlanLabel">Personal Pro · futura.com.ve/futuretrade</span>
+        </div>
+      </div>
+
+      <div class="ft-kpi-grid-2">
+        <div class="ft-card ft-kpi">
+          <span class="ft-kpi-label">SALDO DEMO</span>
+          <strong class="ft-kpi-value" id="accDemoBalance">1.016,60 USD</strong>
+          <button id="btnResetDemo" class="ft-btn-outline small" type="button">Reiniciar a 1.000 USD</button>
+        </div>
+        <div class="ft-card ft-kpi">
+          <span class="ft-kpi-label">CONECTOR ACTIVO</span>
+          <strong class="ft-kpi-value" id="accBrokerProvider">Demo Simulador</strong>
+          <small class="ft-text-win">Listo para operar</small>
+        </div>
+      </div>
+
+      <div class="ft-card ft-config-block">
+        <span class="ft-kpi-label">VINCULAR PERFIL Y ADAPTADOR DE BROKER</span>
+        <div class="ft-form-grid-2">
+          <label class="ft-field">
+            <span>Nombre de trader</span>
+            <input type="text" id="accInputName" value="Heczar" />
+          </label>
+          <label class="ft-field">
+            <span>País (código)</span>
+            <input type="text" id="accInputCountry" value="VE" maxlength="2" />
+          </label>
+        </div>
+        <label class="ft-field">
+          <span>Adaptador de ejecución</span>
+          <select id="accInputBroker">
+            <option value="Demo Simulador">Demo Simulador Interno (Sin riesgo)</option>
+            <option value="TradingView Webhook">TradingView Webhook (Alertas reales)</option>
+            <option value="Deriv API Oficial">Deriv API Oficial (OAuth Token)</option>
+            <option value="IQ Option (Worker)">IQ Option (Worker Python aislado)</option>
+          </select>
+        </label>
+        <div class="ft-form-grid-2">
+          <label class="ft-field">
+            <span>Email de IQ Option (opcional)</span>
+            <input type="email" id="accIqEmail" placeholder="tu@iqoption.com" />
+          </label>
+          <label class="ft-field">
+            <span>Contraseña IQ Option (cifrada AES-256)</span>
+            <input type="password" id="accIqPassword" placeholder="••••••••" />
+          </label>
+        </div>
+        <button id="btnSaveAccount" class="ft-btn-primary full" type="button">Guardar conexión</button>
+      </div>
+
+      <div class="ft-card ft-config-block">
+        <span class="ft-kpi-label">WEBHOOK TRADINGVIEW & CLOUDFLARE</span>
+        <p class="ft-muted">Endpoint listo para recibir alertas externas bajo tu dominio:</p>
+        <code class="ft-code-box">https://futura.com.ve/futuretrade/api/webhook/tradingview</code>
+      </div>
+
+      <button id="btnLogout" class="ft-btn-outline full" type="button" style="border-color:rgba(244,63,94,0.4);color:#fda4af">Cerrar sesión</button>
+    </section>
+  </main>
+
+  <!-- Modal entrada manual -->
+  <div id="manualTradeModal" class="ft-modal hidden" role="dialog" aria-modal="true">
+    <div class="ft-modal-card">
+      <div class="ft-row-between">
+        <h3>Anotar entrada manual</h3>
+        <button id="btnCloseManualModal" class="ft-icon-close" type="button">✕</button>
+      </div>
+      <div class="ft-form-grid-2">
+        <label class="ft-field">
+          <span>Activo</span>
+          <select id="manAsset"></select>
+        </label>
+        <label class="ft-field">
+          <span>Dirección</span>
+          <select id="manDirection">
+            <option value="CALL">▲ CALL (Sube)</option>
+            <option value="PUT">▼ PUT (Baja)</option>
+          </select>
+        </label>
+        <label class="ft-field">
+          <span>Estrategia</span>
+          <select id="manStrategy"></select>
+        </label>
+        <label class="ft-field">
+          <span>Monto (USD)</span>
+          <input type="number" id="manAmount" value="20" min="1" step="1" />
+        </label>
+      </div>
+      <label class="ft-field">
+        <span>Resultado</span>
+        <select id="manResult">
+          <option value="win">Ganada (+83%)</option>
+          <option value="loss">Perdida (-100%)</option>
+        </select>
+      </label>
+      <button id="btnSubmitManualTrade" class="ft-btn-primary full" type="button">Guardar entrada</button>
+    </div>
+  </div>
+
+  <!-- Toast -->
+  <div id="ftToast" class="ft-toast hidden"></div>
+
+  <!-- Barra de navegación inferior (7 pestañas) -->
+  <nav class="ft-bottom-nav" aria-label="Navegación principal">
+    <button type="button" class="ft-nav-item active" data-tab="senales">
+      <span class="ft-nav-ico">↗</span>
+      <span>Señales</span>
+    </button>
+    <button type="button" class="ft-nav-item" data-tab="analizar">
+      <span class="ft-nav-ico">⌕</span>
+      <span>Analizar</span>
+    </button>
+    <button type="button" class="ft-nav-item" data-tab="bot">
+      <span class="ft-nav-ico">⚙</span>
+      <span>Bot</span>
+    </button>
+    <button type="button" class="ft-nav-item" data-tab="plan">
+      <span class="ft-nav-ico">☑</span>
+      <span>Plan</span>
+    </button>
+    <button type="button" class="ft-nav-item" data-tab="ranking">
+      <span class="ft-nav-ico">🏆</span>
+      <span>Ranking</span>
+    </button>
+    <button type="button" class="ft-nav-item" data-tab="social">
+      <span class="ft-nav-ico">👥</span>
+      <span>Social</span>
+    </button>
+    <button type="button" class="ft-nav-item" data-tab="cuenta">
+      <span class="ft-nav-ico">👤</span>
+      <span>Cuenta</span>
+    </button>
+  </nav>
+  </div>
+
+  <script src="/futuretrade/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,36 @@
+========================================================
+COMANDOS PARA ABRIR QUANT (FUTURETRADE + IQ OPTION)
+========================================================
+
+IMPORTANTE: Cada bloque va en una ventana de CMD aparte.
+(Para abrir un CMD: presiona Windows + R, escribe cmd y Enter).
+
+--------------------------------------------------------
+VENTANA 1: SERVIDOR WEB + BASE DE DATOS
+--------------------------------------------------------
+cd /d %USERPROFILE%\Desktop\futuretrade
+node --env-file=.env server.js
+
+--------------------------------------------------------
+VENTANA 2: TUNEL CLOUDFLARE (futura.com.ve/futuretrade)
+--------------------------------------------------------
+cd /d %USERPROFILE%\Desktop\futuretrade
+start_tunnel.bat
+
+--------------------------------------------------------
+VENTANA 3: WORKER DE IQ OPTION
+--------------------------------------------------------
+cd /d %USERPROFILE%\Desktop\futuretrade\worker
+python iq_worker.py
+
+--------------------------------------------------------
+SI EL PUERTO 3100 DICE "EADDRINUSE" (YA ESTABA ABIERTO):
+--------------------------------------------------------
+taskkill /F /IM node.exe
+cd /d %USERPROFILE%\Desktop\futuretrade
+node --env-file=.env server.js
+
+--------------------------------------------------------
+URL DEL PANEL EN TU NAVEGADOR:
+--------------------------------------------------------
+https://futura.com.ve/futuretrade

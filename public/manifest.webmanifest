@@ -1,0 +1,16 @@
+{
+  "name": "QUANT — Futura Trading Bot",
+  "short_name": "QUANT",
+  "start_url": "/futuretrade/",
+  "scope": "/futuretrade/",
+  "display": "standalone",
+  "background_color": "#050505",
+  "theme_color": "#8b5cf6",
+  "icons": [
+    {
+      "src": "/futuretrade/assets/logo.jpg",
+      "sizes": "512x512",
+      "type": "image/jpeg"
+    }
+  ]
+}

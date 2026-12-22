@@ -1,0 +1,357 @@
+// Motor Cuantitativo QUANT: Régimen de Mercado, Filtro de Volatilidad, Backtester Walk-Forward y Kelly Fraccional
+
+const ASSETS = [
+  { symbol: 'EURUSD', name: 'EUR/USD', market: 'normal', payout: 87, basePrice: 1.08420, decimals: 5 },
+  { symbol: 'GBPUSD', name: 'GBP/USD', market: 'normal', payout: 86, basePrice: 1.26750, decimals: 5 },
+  { symbol: 'USDJPY', name: 'USD/JPY', market: 'normal', payout: 85, basePrice: 154.320, decimals: 3 },
+  { symbol: 'USSPX500:N', name: 'S&P 500', market: 'normal', payout: 91, basePrice: 5984.50, decimals: 2 },
+  { symbol: 'US30:N', name: 'Dow Jones 30', market: 'normal', payout: 89, basePrice: 43820.0, decimals: 1 },
+  { symbol: 'US2000:N', name: 'Russell 2000', market: 'normal', payout: 88, basePrice: 2341.20, decimals: 2 },
+  { symbol: 'XAGUSD-op', name: 'Plata / USD', market: 'normal', payout: 85, basePrice: 30.840, decimals: 3 },
+  { symbol: 'SPX/Gold', name: 'SPX / Oro', market: 'normal', payout: 86, basePrice: 2.2640, decimals: 4 },
+  { symbol: 'Japanese AI', name: 'Japanese AI', market: 'normal', payout: 88, basePrice: 101.854, decimals: 3 },
+  { symbol: 'SUIUSD OTC', name: 'SUI/USD OTC', market: 'otc', payout: 83, basePrice: 4.1820, decimals: 4 },
+  { symbol: 'GBPNZD OTC', name: 'GBP/NZD OTC', market: 'otc', payout: 83, basePrice: 2.18450, decimals: 5 },
+  { symbol: 'DOTUSD OTC', name: 'DOT/USD OTC', market: 'otc', payout: 83, basePrice: 7.4200, decimals: 4 },
+  { symbol: 'USDNGN OTC', name: 'USD/NGN OTC', market: 'otc', payout: 84, basePrice: 1582.40, decimals: 2 },
+  { symbol: 'USDPLN OTC', name: 'USD/PLN OTC', market: 'otc', payout: 83, basePrice: 4.0620, decimals: 4 },
+  { symbol: 'USDINR-OTC', name: 'USD/INR OTC', market: 'otc', payout: 83, basePrice: 84.910, decimals: 3 },
+  { symbol: 'EURJPY OTC', name: 'EUR/JPY OTC', market: 'otc', payout: 85, basePrice: 167.240, decimals: 3 }
+];
+
+const STRATEGIES = [
+  { id: 'bb_rsi', name: 'Bollinger + RSI', badge: 'La más usada', traders: 144, activeNow: 56, preferredRegime: 'Lateral' },
+  { id: 'bb_rsi_zone', name: 'Confluencia BB+RSI en zona', badge: null, traders: 106, activeNow: 39, preferredRegime: 'Lateral' },
+  { id: 'support_resistance', name: 'Soportes y resistencias', badge: null, traders: 104, activeNow: 41, preferredRegime: 'Lateral' },
+  { id: 'third_touch', name: 'Tercer toque', badge: null, traders: 103, activeNow: 39, preferredRegime: 'Lateral' },
+  { id: 'ema_cross', name: 'Cruce de EMAs (9/21)', badge: null, traders: 57, activeNow: 21, preferredRegime: 'Tendencia' },
+  { id: 'mhi', name: 'MHI', badge: null, traders: 42, activeNow: 16, preferredRegime: 'Lateral' }
+];
+
+function generateInitialCandles(basePrice, count = 180) {
+  const candles = [];
+  let price = basePrice;
+  const vol = basePrice * 0.0009;
+  const now = Math.floor(Date.now() / 60000) * 60000;
+  for (let i = count; i > 0; i--) {
+    const drift = (basePrice - price) * 0.08;
+    const change = drift + (Math.random() - 0.5) * vol * 2.2;
+    const open = price;
+    const close = Math.max(basePrice * 0.5, open + change);
+    const high = Math.max(open, close) + Math.random() * vol * 0.7;
+    const low = Math.min(open, close) - Math.random() * vol * 0.7;
+    candles.push({
+      time: now - i * 60000,
+      open,
+      high,
+      low,
+      close
+    });
+    price = close;
+  }
+  return candles;
+}
+
+function calcEMA(values, period) {
+  if (values.length < period) return values[values.length - 1] || 0;
+  const k = 2 / (period + 1);
+  let ema = values.slice(0, period).reduce((a, b) => a + b, 0) / period;
+  for (let i = period; i < values.length; i++) {
+    ema = values[i] * k + ema * (1 - k);
+  }
+  return ema;
+}
+
+function calcRSI(closes, period = 14) {
+  if (closes.length <= period) return 50;
+  let gains = 0;
+  let losses = 0;
+  for (let i = closes.length - period; i < closes.length; i++) {
+    const diff = closes[i] - closes[i - 1];
+    if (diff >= 0) gains += diff;
+    else losses += Math.abs(diff);
+  }
+  if (losses === 0) return 100;
+  const rs = (gains / period) / (losses / period);
+  return 100 - 100 / (1 + rs);
+}
+
+function calcBollinger(closes, period = 20, mult = 2) {
+  const slice = closes.slice(-period);
+  if (slice.length === 0) return { upper: 0, mid: 0, lower: 0 };
+  const mean = slice.reduce((a, b) => a + b, 0) / slice.length;
+  const variance = slice.reduce((a, b) => a + Math.pow(b - mean, 2), 0) / slice.length;
+  const std = Math.sqrt(variance);
+  return {
+    upper: mean + mult * std,
+    mid: mean,
+    lower: mean - mult * std
+  };
+}
+
+function detectSupportResistance(candles) {
+  const recent = candles.slice(-36);
+  const highs = recent.map(c => c.high);
+  const lows = recent.map(c => c.low);
+  const res = Math.max(...highs);
+  const sup = Math.min(...lows);
+  const lastClose = recent[recent.length - 1].close;
+  const distRes = Math.abs(res - lastClose);
+  const distSup = Math.abs(lastClose - sup);
+  const range = Math.max(res - sup, 1e-9);
+  const resTouches = recent.filter(c => Math.abs(c.high - res) <= range * 0.14).length;
+  const supTouches = recent.filter(c => Math.abs(c.low - sup) <= range * 0.14).length;
+
+  return {
+    resistance: res,
+    support: sup,
+    nearestType: distRes < distSup ? 'Resistencia' : 'Soporte',
+    nearestTouches: distRes < distSup ? Math.max(resTouches, 2) * 32 : Math.max(supTouches, 2) * 28,
+    nearZone: Math.min(distRes, distSup) <= range * 0.15,
+    nearSide: distRes < distSup ? 'PUT' : 'CALL',
+    rawTouches: distRes < distSup ? resTouches : supTouches
+  };
+}
+
+function detectRegime(candles, ema9, ema21) {
+  const recent = candles.slice(-20);
+  if (recent.length < 10) return { regime: 'Lateral', volatilityAlert: false, atrRatio: 1 };
+  const ranges = recent.map(c => Math.max(c.high - c.low, 1e-9));
+  const avgRange = ranges.slice(0, -1).reduce((a, b) => a + b, 0) / Math.max(ranges.length - 1, 1);
+  const lastRange = ranges[ranges.length - 1];
+  const atrRatio = lastRange / Math.max(avgRange, 1e-9);
+  const emaDiffPct = Math.abs(ema9 - ema21) / Math.max(ema21, 1e-9);
+
+  if (atrRatio >= 2.4) {
+    return { regime: 'Alta Volatilidad', volatilityAlert: true, atrRatio: Number(atrRatio.toFixed(2)) };
+  }
+  if (emaDiffPct >= 0.00045) {
+    return { regime: 'Tendencia', volatilityAlert: false, atrRatio: Number(atrRatio.toFixed(2)) };
+  }
+  return { regime: 'Lateral', volatilityAlert: false, atrRatio: Number(atrRatio.toFixed(2)) };
+}
+
+function getMtfBias(candles) {
+  if (candles.length < 50) return 'flat';
+  const m5Closes = [];
+  for (let i = 4; i < candles.length; i += 5) {
+    m5Closes.push(candles[i].close);
+  }
+  if (m5Closes.length < 10) return 'flat';
+  const m5Ema5 = calcEMA(m5Closes, 5);
+  const m5Ema12 = calcEMA(m5Closes, 12);
+  if (m5Ema5 > m5Ema12 * 1.00025) return 'bull';
+  if (m5Ema5 < m5Ema12 * 0.99975) return 'bear';
+  return 'flat';
+}
+
+function analyzeAsset(asset, candles) {
+  const closes = candles.map(c => c.close);
+  const last = candles[candles.length - 1];
+  const bb = calcBollinger(closes, 20, 2);
+  const rsi = calcRSI(closes, 14);
+  const ema9 = calcEMA(closes, 9);
+  const ema21 = calcEMA(closes, 21);
+  const prevCloses = closes.slice(0, -1);
+  const prevEma9 = calcEMA(prevCloses, 9);
+  const prevEma21 = calcEMA(prevCloses, 21);
+  const sr = detectSupportResistance(candles);
+  const regInfo = detectRegime(candles, ema9, ema21);
+  const mtfBias = getMtfBias(candles);
+
+  let trend = 'Lateral';
+  if (ema9 > ema21 * 1.0003 && last.close > ema9) trend = 'Alcista';
+  else if (ema9 < ema21 * 0.9997 && last.close < ema9) trend = 'Bajista';
+
+  let bbStatus = 'Dentro de bandas';
+  if (last.close >= bb.upper) bbStatus = 'Cierre sobre banda sup.';
+  else if (last.close <= bb.lower) bbStatus = 'Cierre bajo banda inf.';
+
+  let rsiLabel = `${Math.round(rsi)} · neutral`;
+  if (rsi >= 68) rsiLabel = `${Math.round(rsi)} · sobrecompra`;
+  else if (rsi <= 32) rsiLabel = `${Math.round(rsi)} · sobreventa`;
+
+  const signals = [];
+  const recentRanges = candles.slice(-20).map(c => Math.max(c.high - c.low, 1e-9));
+  const avgRange = recentRanges.reduce((a, b) => a + b, 0) / Math.max(recentRanges.length, 1);
+  const lastRange = Math.max(last.high - last.low, 1e-9);
+  const isDeadDoji = lastRange < avgRange * 0.35;
+
+  const body = Math.abs(last.close - last.open);
+  const lowerWick = Math.min(last.open, last.close) - last.low;
+  const upperWick = last.high - Math.max(last.open, last.close);
+  const prevCandle = candles[candles.length - 2] || last;
+  const prevBody = Math.abs(prevCandle.close - prevCandle.open);
+  // Confirmación real: rechazo con mecha >= 1.0x cuerpo o vela de giro con cuerpo >= 45% de la vela previa
+  const bullConfirm = (last.close > last.open && (body >= prevBody * 0.45 || lowerWick >= body * 0.8)) || lowerWick >= Math.max(body, lastRange * 0.35);
+  const bearConfirm = (last.close < last.open && (body >= prevBody * 0.45 || upperWick >= body * 0.8)) || upperWick >= Math.max(body, lastRange * 0.35);
+  const strongDowntrend = ema9 < ema21 && last.close < ema9;
+  const strongUptrend = ema9 > ema21 && last.close > ema9;
+  const isExotic = /THB|NGN|INR|PLN/i.test(asset.symbol);
+
+  const canTakeReversal = (dir) => {
+    if (isDeadDoji || isExotic) return false;
+    if (dir === 'CALL') return !strongDowntrend && bullConfirm && mtfBias !== 'bear';
+    return !strongUptrend && bearConfirm && mtfBias !== 'bull';
+  };
+
+  if (!regInfo.volatilityAlert) {
+    if (last.close >= bb.upper && rsi >= 68 && canTakeReversal('PUT')) {
+      signals.push({ strategyId: 'bb_rsi', strategyName: 'Bollinger + RSI', direction: 'PUT' });
+    } else if (last.close <= bb.lower && rsi <= 32 && canTakeReversal('CALL')) {
+      signals.push({ strategyId: 'bb_rsi', strategyName: 'Bollinger + RSI', direction: 'CALL' });
+    }
+
+    if (sr.nearZone && ((last.close >= bb.upper * 0.9995 && rsi >= 65) || (last.close <= bb.lower * 1.0005 && rsi <= 35)) && canTakeReversal(sr.nearSide)) {
+      signals.push({
+        strategyId: 'bb_rsi_zone',
+        strategyName: 'Confluencia BB+RSI en zona',
+        direction: sr.nearSide
+      });
+    }
+
+    if (sr.nearZone && sr.rawTouches >= 3 && ((sr.nearSide === 'CALL' && rsi <= 36) || (sr.nearSide === 'PUT' && rsi >= 64)) && canTakeReversal(sr.nearSide)) {
+      signals.push({
+        strategyId: 'support_resistance',
+        strategyName: 'Soportes y resistencias',
+        direction: sr.nearSide
+      });
+    }
+
+    if (sr.nearZone && sr.rawTouches >= 3 && ((sr.nearSide === 'CALL' && rsi <= 42) || (sr.nearSide === 'PUT' && rsi >= 58)) && canTakeReversal(sr.nearSide)) {
+      signals.push({
+        strategyId: 'third_touch',
+        strategyName: 'Tercer toque',
+        direction: sr.nearSide
+      });
+    }
+
+    if (!isDeadDoji && !isExotic && prevEma9 <= prevEma21 && ema9 > ema21 && last.close > ema9 && mtfBias !== 'bear') {
+      signals.push({ strategyId: 'ema_cross', strategyName: 'Cruce de EMAs (9/21)', direction: 'CALL' });
+    } else if (!isDeadDoji && !isExotic && prevEma9 >= prevEma21 && ema9 < ema21 && last.close < ema9 && mtfBias !== 'bull') {
+      signals.push({ strategyId: 'ema_cross', strategyName: 'Cruce de EMAs (9/21)', direction: 'PUT' });
+    }
+
+    const last3 = candles.slice(-3);
+    const greens = last3.filter(c => c.close >= c.open).length;
+    if (greens === 3 && rsi >= 60 && canTakeReversal('PUT')) {
+      signals.push({ strategyId: 'mhi', strategyName: 'MHI', direction: 'PUT' });
+    } else if (greens === 0 && rsi <= 40 && canTakeReversal('CALL')) {
+      signals.push({ strategyId: 'mhi', strategyName: 'MHI', direction: 'CALL' });
+    }
+  }
+
+  return {
+    symbol: asset.symbol,
+    market: asset.market,
+    payout: asset.payout,
+    decimals: asset.decimals,
+    price: last.close,
+    bb,
+    rsi,
+    rsiLabel,
+    ema9,
+    ema21,
+    trend,
+    regime: regInfo.regime,
+    volatilityAlert: regInfo.volatilityAlert,
+    atrRatio: regInfo.atrRatio,
+    bbStatus,
+    nearestZone: `${sr.nearestType} · ${sr.nearestTouches} toques`,
+    signals,
+    forming: !regInfo.volatilityAlert && !signals.length && (rsi >= 60 || rsi <= 40 || sr.nearZone)
+  };
+}
+
+// Backtester Walk-Forward sobre velas reales / históricas
+function runQuantBacktest(marketCandles, stake = 20) {
+  const matrix = [];
+
+  ASSETS.forEach(asset => {
+    const candles = marketCandles[asset.symbol] || [];
+    if (candles.length < 40) return;
+
+    const statsByStrat = {};
+    STRATEGIES.forEach(s => {
+      statsByStrat[s.id] = { wins: 0, losses: 0, grossWin: 0, grossLoss: 0 };
+    });
+
+    for (let i = 36; i < candles.length - 1; i++) {
+      const slice = candles.slice(0, i + 1);
+      const nextCandle = candles[i + 1];
+      const analysis = analyzeAsset(asset, slice);
+
+      analysis.signals.forEach(sig => {
+        const st = statsByStrat[sig.strategyId];
+        if (!st) return;
+        const win = sig.direction === 'CALL'
+          ? nextCandle.close > nextCandle.open
+          : nextCandle.close < nextCandle.open;
+        if (win) {
+          st.wins++;
+          st.grossWin += stake * (asset.payout / 100);
+        } else {
+          st.losses++;
+          st.grossLoss += stake;
+        }
+      });
+    }
+
+    const currentInfo = analyzeAsset(asset, candles);
+    STRATEGIES.forEach(s => {
+      const st = statsByStrat[s.id];
+      const total = st.wins + st.losses;
+      if (total < 2) return;
+      const winRate = (st.wins / total) * 100;
+      const netPnl = st.grossWin - st.grossLoss;
+      const expectancy = netPnl / total;
+      const profitFactor = st.grossLoss > 0 ? st.grossWin / st.grossLoss : st.grossWin > 0 ? 9.99 : 0;
+      const regimeOk = currentInfo.regime === s.preferredRegime || s.id === 'ema_cross' || currentInfo.regime === 'Lateral';
+      const qualified = total >= 5 && winRate >= 58 && expectancy > 0 && regimeOk;
+
+      matrix.push({
+        symbol: asset.symbol,
+        market: asset.market,
+        payout: asset.payout,
+        strategyId: s.id,
+        strategyName: s.name,
+        regime: currentInfo.regime,
+        trades: total,
+        wins: st.wins,
+        losses: st.losses,
+        winRate: Number(winRate.toFixed(1)),
+        expectancy: Number(expectancy.toFixed(2)),
+        profitFactor: Number(profitFactor.toFixed(2)),
+        netPnl: Number(netPnl.toFixed(2)),
+        qualified
+      });
+    });
+  });
+
+  matrix.sort((a, b) => b.expectancy - a.expectancy || b.winRate - a.winRate);
+  const topPairs = matrix.filter(m => m.qualified).slice(0, 8);
+
+  // Kelly Fraccional (25% de Kelly) calculado sobre los pares calificados, tope 2.0% para proteger capital
+  let kellyPct = 1.0;
+  if (topPairs.length > 0) {
+    const avgP = topPairs.reduce((a, b) => a + b.winRate / 100, 0) / topPairs.length;
+    const avgB = (topPairs.reduce((a, b) => a + b.payout / 100, 0) / topPairs.length);
+    const fullKelly = avgB > 0 ? ((avgB * avgP - (1 - avgP)) / avgB) : 0;
+    kellyPct = Number(Math.max(0.5, Math.min(2.0, fullKelly * 0.25 * 100)).toFixed(2));
+  }
+
+  return {
+    matrix: matrix.slice(0, 18),
+    topPairs,
+    kellyPct,
+    updatedAt: new Date().toISOString()
+  };
+}
+
+module.exports = {
+  ASSETS,
+  STRATEGIES,
+  generateInitialCandles,
+  analyzeAsset,
+  runQuantBacktest
+};
