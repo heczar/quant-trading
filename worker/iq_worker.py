@@ -274,7 +274,7 @@ def main():
         except Exception as exc:
             logging.error("Error en ciclo del worker: %s", exc)
 
-        time.sleep(3)
+        time.sleep(1)
 
 
 if __name__ == "__main__":

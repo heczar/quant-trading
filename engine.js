@@ -191,16 +191,17 @@ function analyzeAsset(asset, candles) {
   const recentRanges = candles.slice(-20).map(c => Math.max(c.high - c.low, 1e-9));
   const avgRange = recentRanges.reduce((a, b) => a + b, 0) / Math.max(recentRanges.length, 1);
   const lastRange = Math.max(last.high - last.low, 1e-9);
-  const isDeadDoji = lastRange < avgRange * 0.35;
-
   const body = Math.abs(last.close - last.open);
+  // Bloquear velas planas/dojis muertos (como rangos sin volumen en OTC)
+  const isDeadDoji = lastRange < avgRange * 0.50 || body < avgRange * 0.20;
+
   const lowerWick = Math.min(last.open, last.close) - last.low;
   const upperWick = last.high - Math.max(last.open, last.close);
-  // Confirmación de giro: vela a favor o mecha de rechazo >= 60% del cuerpo
-  const bullConfirm = last.close > last.open || lowerWick >= Math.max(body * 0.6, lastRange * 0.28);
-  const bearConfirm = last.close < last.open || upperWick >= Math.max(body * 0.6, lastRange * 0.28);
-  const strongRejectionBull = lowerWick >= Math.max(body * 1.1, lastRange * 0.40);
-  const strongRejectionBear = upperWick >= Math.max(body * 1.1, lastRange * 0.40);
+  // Confirmación real: cierre a favor o mecha de rechazo >= 1.2x cuerpo y >= 45% del rango
+  const bullConfirm = last.close > last.open || (lowerWick >= body * 1.2 && lowerWick >= lastRange * 0.45);
+  const bearConfirm = last.close < last.open || (upperWick >= body * 1.2 && upperWick >= lastRange * 0.45);
+  const strongRejectionBull = lowerWick >= Math.max(body * 1.2, lastRange * 0.45);
+  const strongRejectionBear = upperWick >= Math.max(body * 1.2, lastRange * 0.45);
   const isExotic = !isQualityAsset(asset.symbol);
 
   // En reversiones (BB/SR), el precio suele llegar en contra de EMA9/21 de 1m:
@@ -234,7 +235,7 @@ function analyzeAsset(asset, candles) {
       });
     }
 
-    if (sr.nearZone && sr.rawTouches >= 3 && ((sr.nearSide === 'CALL' && rsi <= 46) || (sr.nearSide === 'PUT' && rsi >= 54)) && canTakeReversal(sr.nearSide)) {
+    if (sr.nearZone && sr.rawTouches >= 3 && ((sr.nearSide === 'CALL' && rsi <= 40) || (sr.nearSide === 'PUT' && rsi >= 60)) && canTakeReversal(sr.nearSide)) {
       signals.push({
         strategyId: 'third_touch',
         strategyName: 'Tercer toque',

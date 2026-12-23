@@ -631,7 +631,7 @@ router.post('/api/worker/trade-result', requireWorkerAuth, (req, res) => {
   global.__assetLossStreak = global.__assetLossStreak || {};
   if (trade.pnl < 0) {
     global.__assetLossStreak[streakKey] = (global.__assetLossStreak[streakKey] || 0) + 1;
-    const mins = global.__assetLossStreak[streakKey] >= 2 ? 25 : 6;
+    const mins = global.__assetLossStreak[streakKey] >= 2 ? 30 : 12;
     assetCooldowns[streakKey] = Date.now() + mins * 60000;
     if (mins >= 25) {
       console.log(`[BOT] ${trade.asset} en pausa ${mins}m tras ${global.__assetLossStreak[streakKey]} pérdidas seguidas`);
@@ -707,8 +707,8 @@ setInterval(() => {
   const now = new Date();
   const sec = now.getSeconds();
   const currentMinute = Math.floor(now.getTime() / 60000) * 60000;
-  // Evaluar exactamente 1 vez por minuto cuando sec >= 5 (después de recibir velas cerradas del worker)
-  const isCandleClose = currentMinute > lastEvaluatedMinute && sec >= 5;
+  // Evaluar exactamente 1 vez por minuto apenas cierra la vela (sec >= 2) para entrar cerca de la apertura :00
+  const isCandleClose = currentMinute > lastEvaluatedMinute && sec >= 2;
   if (isCandleClose) lastEvaluatedMinute = currentMinute;
 
   const hasLiveWorker = Date.now() - lastWorkerHeartbeatTs < 45000 && liveWorkerSymbols.size > 0;
