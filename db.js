@@ -63,11 +63,37 @@ db.exec(`
   );
 `);
 
+const verRow = db.prepare('PRAGMA user_version').get();
+if ((verRow?.user_version || 0) < 2) {
+  const rows = db.prepare('SELECT user_id, config_json FROM bot_configs').all();
+  const upd = db.prepare('UPDATE bot_configs SET config_json = ? WHERE user_id = ?');
+  rows.forEach(r => {
+    try {
+      const cfg = JSON.parse(r.config_json);
+      Object.assign(cfg, {
+        isRunning: true,
+        autoQuant: true,
+        marketFilter: 'ambos',
+        stakeMode: 'kelly',
+        galeEnabled: false,
+        smartGale: false,
+        cyclesEnabled: false,
+        maxTradesDay: 30,
+        maxConcurrent: 2,
+        dailyStopLoss: 0,
+        dailyTakeProfit: 0
+      });
+      upd.run(JSON.stringify(cfg), r.user_id);
+    } catch (_) {}
+  });
+  db.exec('PRAGMA user_version = 2');
+}
+
 try { db.exec('ALTER TABLE users ADD COLUMN google_id TEXT'); } catch (_) {}
 try { db.exec("ALTER TABLE users ADD COLUMN auth_provider TEXT DEFAULT 'email'"); } catch (_) {}
 
 const DEFAULT_BOT_CONFIG = {
-  isRunning: false,
+  isRunning: true,
   autoScanner: true,
   autoQuant: true,
   accountMode: 'demo',
@@ -83,10 +109,10 @@ const DEFAULT_BOT_CONFIG = {
   cyclesEnabled: false,
   stakeMode: 'kelly',
   stakeValue: 20,
-  maxTradesDay: 12,
+  maxTradesDay: 30,
   maxConcurrent: 2,
-  dailyStopLoss: 50,
-  dailyTakeProfit: 60
+  dailyStopLoss: 0,
+  dailyTakeProfit: 0
 };
 
 const DEFAULT_PLAN = {
