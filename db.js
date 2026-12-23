@@ -83,10 +83,10 @@ const DEFAULT_BOT_CONFIG = {
   cyclesEnabled: false,
   stakeMode: 'kelly',
   stakeValue: 20,
-  maxTradesDay: 6,
+  maxTradesDay: 12,
   maxConcurrent: 2,
-  dailyStopLoss: 60,
-  dailyTakeProfit: 80
+  dailyStopLoss: 50,
+  dailyTakeProfit: 60
 };
 
 const DEFAULT_PLAN = {

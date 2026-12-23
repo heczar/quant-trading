@@ -666,6 +666,26 @@
       showToast('Backtest Quant recalculado con velas actuales');
     };
 
+    document.getElementById('btnApplySniperPreset').onclick = async () => {
+      const payload = {
+        marketFilter: 'ambos',
+        autoQuant: true,
+        stakeMode: 'kelly',
+        galeEnabled: false,
+        smartGale: false,
+        cyclesEnabled: false,
+        maxTradesDay: 12,
+        maxConcurrent: 2,
+        dailyStopLoss: 50,
+        dailyTakeProfit: 60
+      };
+      const res = await api('/api/bot/config', 'POST', payload);
+      appState.botConfig = res.botConfig;
+      appState.backtest = res.backtest;
+      renderBotTab();
+      showToast('Sesión Óptima aplicada: 12 ops · Stop $50 · Meta $60 · Kelly 2%');
+    };
+
     document.getElementById('btnSaveBotConfig').onclick = async () => {
       const payload = {
         galeEnabled: document.getElementById('cfgGaleEnabled').checked,
