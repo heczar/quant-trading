@@ -25,6 +25,7 @@ const STRATEGIES = [
   { id: 'support_resistance', name: 'Soportes y resistencias', badge: null, traders: 104, activeNow: 41, preferredRegime: 'Lateral' },
   { id: 'third_touch', name: 'Tercer toque', badge: null, traders: 103, activeNow: 39, preferredRegime: 'Lateral' },
   { id: 'ema_cross', name: 'Cruce de EMAs (9/21)', badge: null, traders: 57, activeNow: 21, preferredRegime: 'Tendencia' },
+  { id: 'pullback_ema', name: 'Pullback a EMA (Tendencia)', badge: 'Pro', traders: 92, activeNow: 34, preferredRegime: 'Tendencia' },
   { id: 'mhi', name: 'MHI', badge: null, traders: 42, activeNow: 16, preferredRegime: 'Lateral' }
 ];
 
@@ -180,27 +181,29 @@ function analyzeAsset(asset, candles) {
   const body = Math.abs(last.close - last.open);
   const lowerWick = Math.min(last.open, last.close) - last.low;
   const upperWick = last.high - Math.max(last.open, last.close);
-  // Confirmación de giro: vela a favor o mecha de rechazo >= 65% del cuerpo
-  const bullConfirm = last.close > last.open || lowerWick >= Math.max(body * 0.65, lastRange * 0.30);
-  const bearConfirm = last.close < last.open || upperWick >= Math.max(body * 0.65, lastRange * 0.30);
-  const strongDowntrend = ema9 < ema21 && last.close < ema9;
-  const strongUptrend = ema9 > ema21 && last.close > ema9;
+  // Confirmación de giro: vela a favor o mecha de rechazo >= 60% del cuerpo
+  const bullConfirm = last.close > last.open || lowerWick >= Math.max(body * 0.6, lastRange * 0.28);
+  const bearConfirm = last.close < last.open || upperWick >= Math.max(body * 0.6, lastRange * 0.28);
+  const strongRejectionBull = lowerWick >= Math.max(body * 1.1, lastRange * 0.40);
+  const strongRejectionBear = upperWick >= Math.max(body * 1.1, lastRange * 0.40);
   const isExotic = /THB/i.test(asset.symbol);
 
+  // En reversiones (BB/SR), el precio suele llegar en contra de EMA9/21 de 1m:
+  // permitimos si el sesgo 5m no está en contra (o si hay mecha de rechazo fuerte en zona extrema).
   const canTakeReversal = (dir) => {
     if (isDeadDoji || isExotic) return false;
-    if (dir === 'CALL') return !strongDowntrend && bullConfirm && mtfBias !== 'bear';
-    return !strongUptrend && bearConfirm && mtfBias !== 'bull';
+    if (dir === 'CALL') return bullConfirm && (mtfBias !== 'bear' || strongRejectionBull);
+    return bearConfirm && (mtfBias !== 'bull' || strongRejectionBear);
   };
 
   if (!regInfo.volatilityAlert) {
-    if (last.close >= bb.upper && rsi >= 67 && canTakeReversal('PUT')) {
+    if (last.close >= bb.upper && rsi >= 66 && canTakeReversal('PUT')) {
       signals.push({ strategyId: 'bb_rsi', strategyName: 'Bollinger + RSI', direction: 'PUT' });
-    } else if (last.close <= bb.lower && rsi <= 33 && canTakeReversal('CALL')) {
+    } else if (last.close <= bb.lower && rsi <= 34 && canTakeReversal('CALL')) {
       signals.push({ strategyId: 'bb_rsi', strategyName: 'Bollinger + RSI', direction: 'CALL' });
     }
 
-    if (sr.nearZone && ((last.close >= bb.upper * 0.9995 && rsi >= 64) || (last.close <= bb.lower * 1.0005 && rsi <= 36)) && canTakeReversal(sr.nearSide)) {
+    if (sr.nearZone && ((last.close >= bb.upper * 0.9995 && rsi >= 63) || (last.close <= bb.lower * 1.0005 && rsi <= 37)) && canTakeReversal(sr.nearSide)) {
       signals.push({
         strategyId: 'bb_rsi_zone',
         strategyName: 'Confluencia BB+RSI en zona',
@@ -208,7 +211,7 @@ function analyzeAsset(asset, candles) {
       });
     }
 
-    if (sr.nearZone && sr.rawTouches >= 3 && ((sr.nearSide === 'CALL' && rsi <= 38) || (sr.nearSide === 'PUT' && rsi >= 62)) && canTakeReversal(sr.nearSide)) {
+    if (sr.nearZone && sr.rawTouches >= 3 && ((sr.nearSide === 'CALL' && rsi <= 40) || (sr.nearSide === 'PUT' && rsi >= 60)) && canTakeReversal(sr.nearSide)) {
       signals.push({
         strategyId: 'support_resistance',
         strategyName: 'Soportes y resistencias',
@@ -224,6 +227,15 @@ function analyzeAsset(asset, candles) {
       });
     }
 
+    // Pullback a EMA en tendencia confirmada (5m + 1m alineados)
+    if (!isDeadDoji && !isExotic) {
+      if (mtfBias === 'bull' && ema9 > ema21 && last.low <= ema9 * 1.0002 && last.close > ema9 && bullConfirm && rsi < 66) {
+        signals.push({ strategyId: 'pullback_ema', strategyName: 'Pullback a EMA (Tendencia)', direction: 'CALL' });
+      } else if (mtfBias === 'bear' && ema9 < ema21 && last.high >= ema9 * 0.9998 && last.close < ema9 && bearConfirm && rsi > 34) {
+        signals.push({ strategyId: 'pullback_ema', strategyName: 'Pullback a EMA (Tendencia)', direction: 'PUT' });
+      }
+    }
+
     const emaGapPct = Math.abs(ema9 - ema21) / Math.max(ema21, 1e-9);
     const strongCrossBull = last.close > last.open && body >= avgRange * 0.35 && (mtfBias === 'bull' || emaGapPct >= 0.00015);
     const strongCrossBear = last.close < last.open && body >= avgRange * 0.35 && (mtfBias === 'bear' || emaGapPct >= 0.00015);
@@ -235,9 +247,9 @@ function analyzeAsset(asset, candles) {
 
     const last3 = candles.slice(-3);
     const greens = last3.filter(c => c.close >= c.open).length;
-    if (greens === 3 && rsi >= 60 && canTakeReversal('PUT')) {
+    if (greens === 3 && rsi >= 58 && canTakeReversal('PUT')) {
       signals.push({ strategyId: 'mhi', strategyName: 'MHI', direction: 'PUT' });
-    } else if (greens === 0 && rsi <= 40 && canTakeReversal('CALL')) {
+    } else if (greens === 0 && rsi <= 42 && canTakeReversal('CALL')) {
       signals.push({ strategyId: 'mhi', strategyName: 'MHI', direction: 'CALL' });
     }
   }
