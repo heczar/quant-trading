@@ -84,7 +84,7 @@ def get_open_iq_assets(iq):
                         iq_constants.ACTIVES[sym] = int(_id)
                     except Exception:
                         pass
-                    if payout >= 78:
+                    if payout >= 75:
                         seen.add(sym)
                         open_list.append((sym, payout))
     except Exception as exc:
@@ -95,19 +95,25 @@ def get_open_iq_assets(iq):
         return [(s, 83) for s in fallback]
 
     open_list.sort(key=lambda x: x[1], reverse=True)
-    return open_list[:18]
+    return open_list[:80]
 
 
-def sync_candles(iq, assets_with_payout, count=120):
+synced_assets = set()
+
+
+def sync_candles(iq, assets_with_payout):
     now_s = time.time()
     for sym, payout in assets_with_payout:
         try:
+            count = 15 if sym in synced_assets else 300
             raw = iq.get_candles(sym, 60, count, now_s)
             if not raw:
                 continue
             closed = [c for c in raw if int(c.get("to", 0)) <= now_s]
-            if len(closed) < 30:
+            if not closed:
                 closed = raw[:-1] if len(raw) > 1 else raw
+            if len(closed) >= 30:
+                synced_assets.add(sym)
             candles = [
                 {
                     "time": int(c["from"]) * 1000,
@@ -238,7 +244,7 @@ def main():
 
             if time.time() - last_candle_sync >= 25:
                 open_assets = [a for a in get_open_iq_assets(iq) if suspended_until.get(a[0], 0) <= time.time()]
-                sync_candles(iq, open_assets, 500 if last_candle_sync == 0 else 120)
+                sync_candles(iq, open_assets)
                 last_candle_sync = time.time()
 
             for order in data.get("pendingOrders", []):

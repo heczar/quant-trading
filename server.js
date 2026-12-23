@@ -585,9 +585,18 @@ router.post('/api/worker/candles', requireWorkerAuth, (req, res) => {
   } else if (typeof payout === 'number') {
     asset.payout = payout;
   }
-  marketCandles[symbol] = candles.slice(-500);
+  const incoming = candles.slice(-500);
+  if (Array.isArray(marketCandles[symbol]) && marketCandles[symbol].length >= 50 && incoming.length < 100) {
+    const byTime = new Map(marketCandles[symbol].map(c => [c.time, c]));
+    incoming.forEach(c => byTime.set(c.time, c));
+    marketCandles[symbol] = Array.from(byTime.values()).sort((a, b) => a.time - b.time).slice(-500);
+  } else {
+    marketCandles[symbol] = incoming;
+  }
   latestAnalysis[symbol] = analyzeAsset(asset, marketCandles[symbol]);
-  quantReport = runQuantBacktest(marketCandles, 20, liveWorkerSymbols);
+  if (!quantReport.topPairs || quantReport.topPairs.length === 0) {
+    quantReport = runQuantBacktest(marketCandles, 20, liveWorkerSymbols);
+  }
   res.json({ ok: true, symbol });
 });
 
