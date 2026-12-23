@@ -393,7 +393,8 @@ router.get('/api/state', requireAuth, (req, res) => {
 router.post('/api/quant/run', requireAuth, (req, res) => {
   const cfg = db.getBotConfig(req.user.id);
   const hasLive = Date.now() - lastWorkerHeartbeatTs < 45000 && liveWorkerSymbols.size > 0;
-  quantReport = runQuantBacktest(marketCandles, cfg.stakeValue || 20, hasLive ? liveWorkerSymbols : null);
+  const expMins = parseInt(cfg.timeframe, 10) || 3;
+  quantReport = runQuantBacktest(marketCandles, cfg.stakeValue || 20, hasLive ? liveWorkerSymbols : null, expMins);
   res.json({ ok: true, quantReport });
 });
 
@@ -595,7 +596,8 @@ router.post('/api/worker/candles', requireWorkerAuth, (req, res) => {
   }
   latestAnalysis[symbol] = analyzeAsset(asset, marketCandles[symbol]);
   if (!quantReport.topPairs || quantReport.topPairs.length === 0) {
-    quantReport = runQuantBacktest(marketCandles, 20, liveWorkerSymbols);
+    const activeTf = db.getAllActiveBotUsers().find(u => u.botConfig?.isRunning)?.botConfig?.timeframe || '3m';
+    quantReport = runQuantBacktest(marketCandles, 20, liveWorkerSymbols, parseInt(activeTf, 10) || 3);
   }
   res.json({ ok: true, symbol });
 });
@@ -749,7 +751,8 @@ setInterval(() => {
   });
 
   if (isCandleClose) {
-    quantReport = runQuantBacktest(marketCandles, 20, hasLiveWorker ? liveWorkerSymbols : null);
+    const activeTf = db.getAllActiveBotUsers().find(u => u.botConfig?.isRunning)?.botConfig?.timeframe || '3m';
+    quantReport = runQuantBacktest(marketCandles, 20, hasLiveWorker ? liveWorkerSymbols : null, parseInt(activeTf, 10) || 3);
     const triggered = [];
     activePool.forEach(asset => {
       const info = latestAnalysis[asset.symbol];

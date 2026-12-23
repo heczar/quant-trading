@@ -89,6 +89,19 @@ if ((verRow?.user_version || 0) < 2) {
   db.exec('PRAGMA user_version = 2');
 }
 
+if ((verRow?.user_version || 0) < 3) {
+  const rows = db.prepare('SELECT user_id, config_json FROM bot_configs').all();
+  const upd = db.prepare('UPDATE bot_configs SET config_json = ? WHERE user_id = ?');
+  rows.forEach(r => {
+    try {
+      const cfg = JSON.parse(r.config_json);
+      cfg.timeframe = '3m';
+      upd.run(JSON.stringify(cfg), r.user_id);
+    } catch (_) {}
+  });
+  db.exec('PRAGMA user_version = 3');
+}
+
 try { db.exec('ALTER TABLE users ADD COLUMN google_id TEXT'); } catch (_) {}
 try { db.exec("ALTER TABLE users ADD COLUMN auth_provider TEXT DEFAULT 'email'"); } catch (_) {}
 
@@ -98,7 +111,7 @@ const DEFAULT_BOT_CONFIG = {
   autoQuant: true,
   accountMode: 'demo',
   signalSource: 'scanner',
-  timeframe: '1m',
+  timeframe: '3m',
   marketFilter: 'ambos',
   enabledStrategies: ['bb_rsi', 'support_resistance', 'third_touch'],
   enabledAssets: 'all',

@@ -293,31 +293,33 @@ function analyzeAsset(asset, candles) {
 }
 
 // Backtester Walk-Forward sobre velas reales / históricas
-function runQuantBacktest(marketCandles, stake = 20, allowedSymbols = null) {
+function runQuantBacktest(marketCandles, stake = 20, allowedSymbols = null, expMinutes = 3) {
   const matrix = [];
   const allowedSet = allowedSymbols ? new Set(allowedSymbols) : null;
+  const step = Math.max(1, Math.min(15, parseInt(expMinutes, 10) || 3));
 
   ASSETS.forEach(asset => {
     if (allowedSet && allowedSet.size > 0 && !allowedSet.has(asset.symbol)) return;
     const candles = marketCandles[asset.symbol] || [];
-    if (candles.length < 40) return;
+    if (candles.length < 40 + step) return;
 
     const statsByStrat = {};
     STRATEGIES.forEach(s => {
       statsByStrat[s.id] = { wins: 0, losses: 0, grossWin: 0, grossLoss: 0 };
     });
 
-    for (let i = 36; i < candles.length - 1; i++) {
+    for (let i = 36; i < candles.length - step; i++) {
       const slice = candles.slice(0, i + 1);
-      const nextCandle = candles[i + 1];
+      const entryPrice = candles[i].close;
+      const expiryCandle = candles[i + step];
       const analysis = analyzeAsset(asset, slice);
 
       analysis.signals.forEach(sig => {
         const st = statsByStrat[sig.strategyId];
         if (!st) return;
         const win = sig.direction === 'CALL'
-          ? nextCandle.close > nextCandle.open
-          : nextCandle.close < nextCandle.open;
+          ? expiryCandle.close > entryPrice
+          : expiryCandle.close < entryPrice;
         if (win) {
           st.wins++;
           st.grossWin += stake * (asset.payout / 100);
