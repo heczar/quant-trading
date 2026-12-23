@@ -161,6 +161,35 @@ function getMtfBias(candles) {
   return 'flat';
 }
 
+function calcADX(candles, period = 14) {
+  if (candles.length < period * 2 + 2) return { adx: 18, plusDI: 20, minusDI: 20 };
+  const slice = candles.slice(-(period * 2 + 2));
+  const trs = [], plusDMs = [], minusDMs = [];
+  for (let i = 1; i < slice.length; i++) {
+    const cur = slice[i], prev = slice[i - 1];
+    const tr = Math.max(cur.high - cur.low, Math.abs(cur.high - prev.close), Math.abs(cur.low - prev.close));
+    const upMove = cur.high - prev.high;
+    const downMove = prev.low - cur.low;
+    trs.push(tr);
+    plusDMs.push(upMove > downMove && upMove > 0 ? upMove : 0);
+    minusDMs.push(downMove > upMove && downMove > 0 ? downMove : 0);
+  }
+  const dxList = [];
+  let lastPlusDI = 20, lastMinusDI = 20;
+  for (let i = period; i <= trs.length; i++) {
+    const trSum = trs.slice(i - period, i).reduce((a, b) => a + b, 0);
+    if (trSum <= 1e-9) continue;
+    const pDM = plusDMs.slice(i - period, i).reduce((a, b) => a + b, 0);
+    const mDM = minusDMs.slice(i - period, i).reduce((a, b) => a + b, 0);
+    lastPlusDI = (pDM / trSum) * 100;
+    lastMinusDI = (mDM / trSum) * 100;
+    const diSum = lastPlusDI + lastMinusDI;
+    if (diSum > 0) dxList.push((Math.abs(lastPlusDI - lastMinusDI) / diSum) * 100);
+  }
+  const adx = dxList.length ? dxList.reduce((a, b) => a + b, 0) / dxList.length : 18;
+  return { adx: Number(adx.toFixed(1)), plusDI: Number(lastPlusDI.toFixed(1)), minusDI: Number(lastMinusDI.toFixed(1)) };
+}
+
 function analyzeAsset(asset, candles) {
   const closes = candles.map(c => c.close);
   const last = candles[candles.length - 1];
@@ -174,6 +203,7 @@ function analyzeAsset(asset, candles) {
   const sr = detectSupportResistance(candles);
   const regInfo = detectRegime(candles, ema9, ema21);
   const mtfBias = getMtfBias(candles);
+  const adxInfo = calcADX(candles, 14);
 
   let trend = 'Lateral';
   if (ema9 > ema21 * 1.0003 && last.close > ema9) trend = 'Alcista';
@@ -204,10 +234,9 @@ function analyzeAsset(asset, candles) {
   const strongRejectionBear = upperWick >= Math.max(body * 1.2, lastRange * 0.45);
   const isExotic = !isQualityAsset(asset.symbol);
 
-  // En reversiones (BB/SR), el precio suele llegar en contra de EMA9/21 de 1m:
-  // permitimos si el sesgo 5m no está en contra (o si hay mecha de rechazo fuerte en zona extrema).
+  // En reversiones (BB/SR), bloquear si ADX >= 28 (tendencia fuerte imparable).
   const canTakeReversal = (dir) => {
-    if (isDeadDoji || isExotic) return false;
+    if (isDeadDoji || isExotic || adxInfo.adx >= 28) return false;
     if (dir === 'CALL') return bullConfirm && (mtfBias !== 'bear' || strongRejectionBull);
     return bearConfirm && (mtfBias !== 'bull' || strongRejectionBear);
   };
@@ -244,17 +273,17 @@ function analyzeAsset(asset, candles) {
     }
 
     const emaGapPct = Math.abs(ema9 - ema21) / Math.max(ema21, 1e-9);
-    // Pullback a EMA solo en tendencia clara (separación >= 0.025% + 5m alineado + vela fuerte)
-    if (!isDeadDoji && !isExotic && emaGapPct >= 0.00025) {
-      if (mtfBias === 'bull' && ema9 > ema21 && last.low <= ema9 && last.close > ema9 && last.close > last.open && body >= avgRange * 0.45 && rsi >= 44 && rsi <= 62) {
+    // Pullback a EMA solo en tendencia clara (ADX >= 18 + DI a favor + separación >= 0.025% + 5m alineado + vela fuerte)
+    if (!isDeadDoji && !isExotic && emaGapPct >= 0.00025 && adxInfo.adx >= 18) {
+      if (mtfBias === 'bull' && adxInfo.plusDI > adxInfo.minusDI && ema9 > ema21 && last.low <= ema9 && last.close > ema9 && last.close > last.open && body >= avgRange * 0.45 && rsi >= 44 && rsi <= 62) {
         signals.push({ strategyId: 'pullback_ema', strategyName: 'Pullback a EMA (Tendencia)', direction: 'CALL' });
-      } else if (mtfBias === 'bear' && ema9 < ema21 && last.high >= ema9 && last.close < ema9 && last.close < last.open && body >= avgRange * 0.45 && rsi >= 38 && rsi <= 56) {
+      } else if (mtfBias === 'bear' && adxInfo.minusDI > adxInfo.plusDI && ema9 < ema21 && last.high >= ema9 && last.close < ema9 && last.close < last.open && body >= avgRange * 0.45 && rsi >= 38 && rsi <= 56) {
         signals.push({ strategyId: 'pullback_ema', strategyName: 'Pullback a EMA (Tendencia)', direction: 'PUT' });
       }
     }
 
-    const strongCrossBull = last.close > last.open && body >= avgRange * 0.45 && mtfBias === 'bull' && emaGapPct >= 0.00020;
-    const strongCrossBear = last.close < last.open && body >= avgRange * 0.45 && mtfBias === 'bear' && emaGapPct >= 0.00020;
+    const strongCrossBull = last.close > last.open && body >= avgRange * 0.45 && mtfBias === 'bull' && emaGapPct >= 0.00020 && adxInfo.adx >= 18 && adxInfo.plusDI > adxInfo.minusDI;
+    const strongCrossBear = last.close < last.open && body >= avgRange * 0.45 && mtfBias === 'bear' && emaGapPct >= 0.00020 && adxInfo.adx >= 18 && adxInfo.minusDI > adxInfo.plusDI;
     if (!isDeadDoji && !isExotic && prevEma9 <= prevEma21 && ema9 > ema21 && last.close > ema9 && strongCrossBull) {
       signals.push({ strategyId: 'ema_cross', strategyName: 'Cruce de EMAs (9/21)', direction: 'CALL' });
     } else if (!isDeadDoji && !isExotic && prevEma9 >= prevEma21 && ema9 < ema21 && last.close < ema9 && strongCrossBear) {

@@ -775,6 +775,15 @@ setInterval(() => {
     console.log(`[QUANT] Ciclo ${now.toTimeString().slice(0, 5)} | Activos: ${activePool.length} | Calificados: ${quantReport.topPairs.length} | Señales: ${triggered.length}`);
 
     if (triggered.length > 0) {
+      // Ordenar señales por mayor calidad histórica (expectancy / winRate) y payout
+      const scoreMap = new Map(
+        (quantReport.topPairs || []).map(tp => [`${tp.symbol}:${tp.strategyId}`, tp.expectancy * 100 + tp.winRate])
+      );
+      triggered.sort((a, b) => {
+        const sa = scoreMap.get(`${a.symbol}:${a.strategyId}`) || 0;
+        const sb = scoreMap.get(`${b.symbol}:${b.strategyId}`) || 0;
+        return sb - sa || (b.payout - a.payout);
+      });
       recentSignals = [...triggered.slice(0, 6), ...recentSignals].slice(0, 12);
       todaySignalLog.push(...triggered.slice(0, 2).map(s => ({ ...s, simulatedWin: Math.random() > 0.36 })));
 
