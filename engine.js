@@ -331,7 +331,7 @@ function runQuantBacktest(marketCandles, stake = 20, allowedSymbols = null) {
   });
 
   matrix.sort((a, b) => b.expectancy - a.expectancy || b.winRate - a.winRate);
-  const topPairs = matrix.filter(m => m.qualified).slice(0, 8);
+  const topPairs = matrix.filter(m => m.qualified).slice(0, 20);
 
   // Kelly Fraccional (25% de Kelly) calculado sobre los pares calificados, tope 2.0% para proteger capital
   let kellyPct = 1.0;
@@ -343,7 +343,7 @@ function runQuantBacktest(marketCandles, stake = 20, allowedSymbols = null) {
   }
 
   return {
-    matrix: matrix.slice(0, 18),
+    matrix: matrix.slice(0, 24),
     topPairs,
     kellyPct,
     updatedAt: new Date().toISOString()
