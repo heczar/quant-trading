@@ -6,18 +6,33 @@ const ASSETS = [
   { symbol: 'USDJPY', name: 'USD/JPY', market: 'normal', payout: 85, basePrice: 154.320, decimals: 3 },
   { symbol: 'USSPX500:N', name: 'S&P 500', market: 'normal', payout: 91, basePrice: 5984.50, decimals: 2 },
   { symbol: 'US30:N', name: 'Dow Jones 30', market: 'normal', payout: 89, basePrice: 43820.0, decimals: 1 },
+  { symbol: 'USNDAQ100:N', name: 'Nasdaq 100', market: 'normal', payout: 89, basePrice: 21450.0, decimals: 1 },
   { symbol: 'US2000:N', name: 'Russell 2000', market: 'normal', payout: 88, basePrice: 2341.20, decimals: 2 },
+  { symbol: 'XAUUSD-op', name: 'Oro / USD', market: 'normal', payout: 87, basePrice: 2650.40, decimals: 2 },
   { symbol: 'XAGUSD-op', name: 'Plata / USD', market: 'normal', payout: 85, basePrice: 30.840, decimals: 3 },
-  { symbol: 'SPX/Gold', name: 'SPX / Oro', market: 'normal', payout: 86, basePrice: 2.2640, decimals: 4 },
-  { symbol: 'Japanese AI', name: 'Japanese AI', market: 'normal', payout: 88, basePrice: 101.854, decimals: 3 },
-  { symbol: 'SUIUSD OTC', name: 'SUI/USD OTC', market: 'otc', payout: 83, basePrice: 4.1820, decimals: 4 },
-  { symbol: 'GBPNZD OTC', name: 'GBP/NZD OTC', market: 'otc', payout: 83, basePrice: 2.18450, decimals: 5 },
-  { symbol: 'DOTUSD OTC', name: 'DOT/USD OTC', market: 'otc', payout: 83, basePrice: 7.4200, decimals: 4 },
-  { symbol: 'USDNGN OTC', name: 'USD/NGN OTC', market: 'otc', payout: 84, basePrice: 1582.40, decimals: 2 },
-  { symbol: 'USDPLN OTC', name: 'USD/PLN OTC', market: 'otc', payout: 83, basePrice: 4.0620, decimals: 4 },
-  { symbol: 'USDINR-OTC', name: 'USD/INR OTC', market: 'otc', payout: 83, basePrice: 84.910, decimals: 3 },
-  { symbol: 'EURJPY OTC', name: 'EUR/JPY OTC', market: 'otc', payout: 85, basePrice: 167.240, decimals: 3 }
+  { symbol: 'EURUSD-OTC', name: 'EUR/USD OTC', market: 'otc', payout: 85, basePrice: 1.08420, decimals: 5 },
+  { symbol: 'GBPUSD-OTC', name: 'GBP/USD OTC', market: 'otc', payout: 85, basePrice: 1.26750, decimals: 5 },
+  { symbol: 'USDJPY-OTC', name: 'USD/JPY OTC', market: 'otc', payout: 85, basePrice: 154.320, decimals: 3 },
+  { symbol: 'EURJPY-OTC', name: 'EUR/JPY OTC', market: 'otc', payout: 85, basePrice: 167.240, decimals: 3 },
+  { symbol: 'GBPNZD-OTC', name: 'GBP/NZD OTC', market: 'otc', payout: 83, basePrice: 2.18450, decimals: 5 },
+  { symbol: 'BTCUSD-OTC', name: 'BTC/USD OTC', market: 'otc', payout: 85, basePrice: 95200.0, decimals: 2 },
+  { symbol: 'ETHUSD-OTC', name: 'ETH/USD OTC', market: 'otc', payout: 84, basePrice: 3420.0, decimals: 2 }
 ];
+
+const QUALITY_BASE_WHITELIST = new Set([
+  'EURUSD', 'GBPUSD', 'USDJPY', 'EURJPY', 'GBPJPY', 'AUDUSD', 'USDCAD', 'USDCHF', 'NZDUSD',
+  'EURGBP', 'EURAUD', 'EURCAD', 'EURCHF', 'GBPAUD', 'GBPCAD', 'GBPCHF', 'GBPNZD',
+  'AUDCAD', 'AUDCHF', 'AUDJPY', 'AUDNZD', 'CADCHF', 'CADJPY', 'CHFJPY', 'NZDCAD', 'NZDJPY',
+  'USSPX500:N', 'US30:N', 'USNDAQ100:N', 'US2000:N', 'GERMANY30:N', 'UK100:N', 'FRANCE40:N', 'JAPAN225:N',
+  'XAUUSD', 'XAGUSD', 'XAU/XAG',
+  'BTCUSD', 'ETHUSD', 'LTCUSD', 'SOLUSD', 'XRPUSD', 'ADAUSD', 'DOTUSD'
+]);
+
+function isQualityAsset(symbol) {
+  if (!symbol) return false;
+  const clean = String(symbol).replace(/-OTC$|-op$/i, '').replace(/\s+OTC$/i, '').toUpperCase();
+  return QUALITY_BASE_WHITELIST.has(clean) || QUALITY_BASE_WHITELIST.has(String(symbol).toUpperCase());
+}
 
 const STRATEGIES = [
   { id: 'bb_rsi', name: 'Bollinger + RSI', badge: 'La más usada', traders: 144, activeNow: 56, preferredRegime: 'Lateral' },
@@ -186,7 +201,7 @@ function analyzeAsset(asset, candles) {
   const bearConfirm = last.close < last.open || upperWick >= Math.max(body * 0.6, lastRange * 0.28);
   const strongRejectionBull = lowerWick >= Math.max(body * 1.1, lastRange * 0.40);
   const strongRejectionBear = upperWick >= Math.max(body * 1.1, lastRange * 0.40);
-  const isExotic = /THB/i.test(asset.symbol);
+  const isExotic = !isQualityAsset(asset.symbol);
 
   // En reversiones (BB/SR), el precio suele llegar en contra de EMA9/21 de 1m:
   // permitimos si el sesgo 5m no está en contra (o si hay mecha de rechazo fuerte en zona extrema).

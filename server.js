@@ -776,13 +776,12 @@ setInterval(() => {
       todaySignalLog.push(...triggered.slice(0, 2).map(s => ({ ...s, simulatedWin: Math.random() > 0.36 })));
 
       // Evaluar ejecución para cada usuario con bot encendido
-      const activeUsers = db.getAllActiveBotUsers();
+      const activeUsers = db.getAllActiveBotUsers().filter(u => u.botConfig?.isRunning);
       if (activeUsers.length === 0) {
-        console.log(`[BOT] ${triggered.length} señal(es) detectada(s) (${triggered.map(s => s.symbol).join(', ')}), pero el Bot está APAGADO en la web.`);
+        console.log(`[BOT] ${triggered.length} señal(es) detectada(s) (${triggered.slice(0, 3).map(s => s.symbol).join(', ')}), pero el Bot está APAGADO en la web.`);
       }
       activeUsers.forEach(u => {
         const cfg = u.botConfig;
-        if (!cfg.isRunning) return;
 
         const trades = db.getTrades(u.id);
         const plan = db.getPlan(u.id);

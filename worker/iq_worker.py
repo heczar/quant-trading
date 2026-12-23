@@ -53,8 +53,26 @@ def connect_iq():
     return iq
 
 
+QUALITY_BASE_WHITELIST = {
+    "EURUSD", "GBPUSD", "USDJPY", "EURJPY", "GBPJPY", "AUDUSD", "USDCAD", "USDCHF", "NZDUSD",
+    "EURGBP", "EURAUD", "EURCAD", "EURCHF", "GBPAUD", "GBPCAD", "GBPCHF", "GBPNZD",
+    "AUDCAD", "AUDCHF", "AUDJPY", "AUDNZD", "CADCHF", "CADJPY", "CHFJPY", "NZDCAD", "NZDJPY",
+    "USSPX500:N", "US30:N", "USNDAQ100:N", "US2000:N", "GERMANY30:N", "UK100:N", "FRANCE40:N", "JAPAN225:N",
+    "XAUUSD", "XAGUSD", "XAU/XAG",
+    "BTCUSD", "ETHUSD", "LTCUSD", "SOLUSD", "XRPUSD", "ADAUSD", "DOTUSD"
+}
+
+
+def is_quality_asset(sym):
+    if not sym:
+        return False
+    s = sym.upper()
+    clean = s.removesuffix("-OTC").removesuffix("-OP").removesuffix(" OTC").strip()
+    return clean in QUALITY_BASE_WHITELIST or s in QUALITY_BASE_WHITELIST
+
+
 def get_open_iq_assets(iq):
-    """Detecta instantáneamente los activos turbo/binary abiertos en IQ Option sin usar digital."""
+    """Detecta instantáneamente los activos líquidos principales abiertos en IQ Option (sin exóticos ni basura)."""
     open_list = []
     seen = set()
     try:
@@ -76,7 +94,7 @@ def get_open_iq_assets(iq):
                 if info.get("enabled") and not info.get("is_suspended") and in_schedule:
                     name = info.get("name", "")
                     sym = name.split(".")[-1] if "." in name else name
-                    if not sym or sym in seen:
+                    if not sym or sym in seen or not is_quality_asset(sym):
                         continue
                     commission = info.get("option", {}).get("profit", {}).get("commission", 17)
                     payout = int(round(100 - float(commission)))
