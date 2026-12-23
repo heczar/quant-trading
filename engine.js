@@ -224,9 +224,12 @@ function analyzeAsset(asset, candles) {
       });
     }
 
-    if (!isDeadDoji && !isExotic && prevEma9 <= prevEma21 && ema9 > ema21 && last.close > ema9 && mtfBias !== 'bear') {
+    const emaGapPct = Math.abs(ema9 - ema21) / Math.max(ema21, 1e-9);
+    const strongCrossBull = last.close > last.open && body >= avgRange * 0.35 && (mtfBias === 'bull' || emaGapPct >= 0.00015);
+    const strongCrossBear = last.close < last.open && body >= avgRange * 0.35 && (mtfBias === 'bear' || emaGapPct >= 0.00015);
+    if (!isDeadDoji && !isExotic && prevEma9 <= prevEma21 && ema9 > ema21 && last.close > ema9 && mtfBias !== 'bear' && strongCrossBull) {
       signals.push({ strategyId: 'ema_cross', strategyName: 'Cruce de EMAs (9/21)', direction: 'CALL' });
-    } else if (!isDeadDoji && !isExotic && prevEma9 >= prevEma21 && ema9 < ema21 && last.close < ema9 && mtfBias !== 'bull') {
+    } else if (!isDeadDoji && !isExotic && prevEma9 >= prevEma21 && ema9 < ema21 && last.close < ema9 && mtfBias !== 'bull' && strongCrossBear) {
       signals.push({ strategyId: 'ema_cross', strategyName: 'Cruce de EMAs (9/21)', direction: 'PUT' });
     }
 

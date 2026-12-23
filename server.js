@@ -618,8 +618,17 @@ router.post('/api/worker/trade-result', requireWorkerAuth, (req, res) => {
     pnl: Number(pnl || 0)
   };
   db.insertTrade(target.id, trade);
+  const streakKey = `${target.id}:${trade.asset}`;
+  global.__assetLossStreak = global.__assetLossStreak || {};
   if (trade.pnl < 0) {
-    assetCooldowns[`${target.id}:${trade.asset}`] = Date.now() + 5 * 60000;
+    global.__assetLossStreak[streakKey] = (global.__assetLossStreak[streakKey] || 0) + 1;
+    const mins = global.__assetLossStreak[streakKey] >= 2 ? 25 : 6;
+    assetCooldowns[streakKey] = Date.now() + mins * 60000;
+    if (mins >= 25) {
+      console.log(`[BOT] ${trade.asset} en pausa ${mins}m tras ${global.__assetLossStreak[streakKey]} pérdidas seguidas`);
+    }
+  } else {
+    global.__assetLossStreak[streakKey] = 0;
   }
 
   if (typeof balance === 'number') {
