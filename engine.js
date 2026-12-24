@@ -317,70 +317,86 @@ function analyzeAsset(asset, candles) {
   };
 }
 
-// Backtester Walk-Forward sobre velas reales / históricas
-function runQuantBacktest(marketCandles, stake = 20, allowedSymbols = null, expMinutes = 3) {
+// Backtester Walk-Forward adaptativo: evalúa 1m, 3m y 5m por cada par/estrategia y elige la expiración con mayor expectativa
+function runQuantBacktest(marketCandles, stake = 20, allowedSymbols = null, defaultExp = 3) {
   const matrix = [];
   const allowedSet = allowedSymbols ? new Set(allowedSymbols) : null;
-  const step = Math.max(1, Math.min(15, parseInt(expMinutes, 10) || 3));
+  const EXP_OPTIONS = [1, 3, 5];
 
   ASSETS.forEach(asset => {
     if (allowedSet && allowedSet.size > 0 && !allowedSet.has(asset.symbol)) return;
     const candles = marketCandles[asset.symbol] || [];
-    if (candles.length < 40 + step) return;
+    if (candles.length < 46) return;
 
     const statsByStrat = {};
     STRATEGIES.forEach(s => {
-      statsByStrat[s.id] = { wins: 0, losses: 0, grossWin: 0, grossLoss: 0 };
+      statsByStrat[s.id] = {
+        1: { wins: 0, losses: 0, grossWin: 0, grossLoss: 0 },
+        3: { wins: 0, losses: 0, grossWin: 0, grossLoss: 0 },
+        5: { wins: 0, losses: 0, grossWin: 0, grossLoss: 0 }
+      };
     });
 
-    for (let i = 36; i < candles.length - step; i++) {
+    for (let i = 36; i < candles.length - 5; i++) {
       const slice = candles.slice(0, i + 1);
       const entryPrice = candles[i].close;
-      const expiryCandle = candles[i + step];
       const analysis = analyzeAsset(asset, slice);
 
       analysis.signals.forEach(sig => {
-        const st = statsByStrat[sig.strategyId];
-        if (!st) return;
-        const win = sig.direction === 'CALL'
-          ? expiryCandle.close > entryPrice
-          : expiryCandle.close < entryPrice;
-        if (win) {
-          st.wins++;
-          st.grossWin += stake * (asset.payout / 100);
-        } else {
-          st.losses++;
-          st.grossLoss += stake;
+        const byExp = statsByStrat[sig.strategyId];
+        if (!byExp) return;
+        for (const exp of EXP_OPTIONS) {
+          const st = byExp[exp];
+          const expiryCandle = candles[i + exp];
+          const win = sig.direction === 'CALL'
+            ? expiryCandle.close > entryPrice
+            : expiryCandle.close < entryPrice;
+          if (win) {
+            st.wins++;
+            st.grossWin += stake * (asset.payout / 100);
+          } else {
+            st.losses++;
+            st.grossLoss += stake;
+          }
         }
       });
     }
 
     const currentInfo = analyzeAsset(asset, candles);
     STRATEGIES.forEach(s => {
-      const st = statsByStrat[s.id];
-      const total = st.wins + st.losses;
-      if (total < 2) return;
-      const winRate = (st.wins / total) * 100;
-      const netPnl = st.grossWin - st.grossLoss;
-      const expectancy = netPnl / total;
-      const profitFactor = st.grossLoss > 0 ? st.grossWin / st.grossLoss : st.grossWin > 0 ? 9.99 : 0;
-      const qualified = total >= 4 && winRate >= 56 && expectancy > 0;
+      const byExp = statsByStrat[s.id];
+      let best = null;
+      for (const exp of EXP_OPTIONS) {
+        const st = byExp[exp];
+        const total = st.wins + st.losses;
+        if (total < 2) continue;
+        const winRate = (st.wins / total) * 100;
+        const netPnl = st.grossWin - st.grossLoss;
+        const expectancy = netPnl / total;
+        const profitFactor = st.grossLoss > 0 ? st.grossWin / st.grossLoss : st.grossWin > 0 ? 9.99 : 0;
+        const qualified = total >= 4 && winRate >= 56 && expectancy > 0;
+        if (!best || (qualified && !best.qualified) || (qualified === best.qualified && expectancy > best.expectancy)) {
+          best = { exp, st, total, winRate, netPnl, expectancy, profitFactor, qualified };
+        }
+      }
+      if (!best) return;
 
       matrix.push({
         symbol: asset.symbol,
         market: asset.market,
         payout: asset.payout,
         strategyId: s.id,
-        strategyName: s.name,
+        strategyName: `${s.name} (${best.exp}m)`,
+        expMinutes: best.exp || defaultExp,
         regime: currentInfo.regime,
-        trades: total,
-        wins: st.wins,
-        losses: st.losses,
-        winRate: Number(winRate.toFixed(1)),
-        expectancy: Number(expectancy.toFixed(2)),
-        profitFactor: Number(profitFactor.toFixed(2)),
-        netPnl: Number(netPnl.toFixed(2)),
-        qualified
+        trades: best.total,
+        wins: best.st.wins,
+        losses: best.st.losses,
+        winRate: Number(best.winRate.toFixed(1)),
+        expectancy: Number(best.expectancy.toFixed(2)),
+        profitFactor: Number(best.profitFactor.toFixed(2)),
+        netPnl: Number(best.netPnl.toFixed(2)),
+        qualified: best.qualified
       });
     });
   });

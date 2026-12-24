@@ -859,8 +859,13 @@ setInterval(() => {
         // Cooldown obligatorio al abrir orden (4 min) para evitar entradas consecutivas en el mismo par
         assetCooldowns[`${u.id}:${match.symbol}`] = Date.now() + 4 * 60000;
 
+        const matchedTop = cfg.autoQuant
+          ? (quantReport.topPairs || []).find(tp => tp.symbol === match.symbol && tp.strategyId === match.strategyId)
+          : null;
+        const orderTimeframe = matchedTop?.expMinutes || parseInt(cfg.timeframe, 10) || 3;
+
         if (u.brokerProvider === 'IQ Option (Worker)') {
-          console.log(`[BOT] Orden enviada -> ${match.symbol} ${match.direction} $${stake} (${match.strategyName})`);
+          console.log(`[BOT] Orden enviada -> ${match.symbol} ${match.direction} ${orderTimeframe}m $${stake} (${match.strategyName})`);
           workerQueues[u.id] = workerQueues[u.id] || [];
           workerQueues[u.id].push({
             orderId: `ord_${Date.now()}_${u.id}`,
@@ -869,7 +874,7 @@ setInterval(() => {
             direction: match.direction,
             amount: stake,
             payout: match.payout,
-            timeframe: parseInt(cfg.timeframe, 10) || 1,
+            timeframe: orderTimeframe,
             accountMode: cfg.accountMode,
             galeEnabled: cfg.galeEnabled,
             galeCount: cfg.galeCount,
