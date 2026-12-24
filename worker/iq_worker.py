@@ -230,6 +230,7 @@ def main():
     iq = connect_iq()
     current_mode = IQ_DEFAULT_MODE
     last_candle_sync = 0
+    last_assets_refresh = time.time()
     open_assets = [a for a in get_open_iq_assets(iq) if suspended_until.get(a[0], 0) <= time.time()]
     logging.info("Activos abiertos detectados en IQ Option (%d): %s", len(open_assets), [a[0] for a in open_assets])
 
@@ -260,9 +261,15 @@ def main():
                 current_mode = desired_mode
                 logging.info("Cuenta cambiada a %s | Saldo: %s", current_mode, iq.get_balance())
 
+            if time.time() - last_assets_refresh >= 300 or not open_assets:
+                fresh = get_open_iq_assets(iq)
+                if fresh:
+                    open_assets = [a for a in fresh if suspended_until.get(a[0], 0) <= time.time()]
+                last_assets_refresh = time.time()
+
             if time.time() - last_candle_sync >= 25:
-                open_assets = [a for a in get_open_iq_assets(iq) if suspended_until.get(a[0], 0) <= time.time()]
-                sync_candles(iq, open_assets)
+                active_sync = [a for a in open_assets if suspended_until.get(a[0], 0) <= time.time()]
+                sync_candles(iq, active_sync)
                 last_candle_sync = time.time()
 
             for order in data.get("pendingOrders", []):
