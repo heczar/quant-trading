@@ -631,15 +631,24 @@ router.post('/api/worker/trade-result', requireWorkerAuth, (req, res) => {
   db.insertTrade(target.id, trade);
   const streakKey = `${target.id}:${trade.asset}`;
   global.__assetLossStreak = global.__assetLossStreak || {};
+  global.__globalLossStreak = global.__globalLossStreak || {};
+  global.__globalPauseUntil = global.__globalPauseUntil || {};
   if (trade.pnl < 0) {
     global.__assetLossStreak[streakKey] = (global.__assetLossStreak[streakKey] || 0) + 1;
+    global.__globalLossStreak[target.id] = (global.__globalLossStreak[target.id] || 0) + 1;
     const mins = global.__assetLossStreak[streakKey] >= 2 ? 30 : 12;
     assetCooldowns[streakKey] = Date.now() + mins * 60000;
     if (mins >= 25) {
       console.log(`[BOT] ${trade.asset} en pausa ${mins}m tras ${global.__assetLossStreak[streakKey]} pérdidas seguidas`);
     }
+    if (global.__globalLossStreak[target.id] >= 2) {
+      global.__globalPauseUntil[target.id] = Date.now() + 15 * 60000;
+      global.__globalLossStreak[target.id] = 0;
+      console.log(`[BOT] Freno anti-racha: pausa global de 15m para ${target.email} tras 2 pérdidas seguidas`);
+    }
   } else {
     global.__assetLossStreak[streakKey] = 0;
+    global.__globalLossStreak[target.id] = 0;
   }
 
   if (typeof balance === 'number') {
@@ -856,13 +865,19 @@ setInterval(() => {
         }
         stake = Math.max(1, stake);
 
-        // Cooldown obligatorio al abrir orden (4 min) para evitar entradas consecutivas en el mismo par
-        assetCooldowns[`${u.id}:${match.symbol}`] = Date.now() + 4 * 60000;
+        if ((global.__globalPauseUntil?.[u.id] || 0) > Date.now()) {
+          const leftMin = Math.ceil((global.__globalPauseUntil[u.id] - Date.now()) / 60000);
+          console.log(`[BOT] Freno anti-racha activo (${leftMin}m restantes) para ${u.email}`);
+          return;
+        }
 
         const matchedTop = cfg.autoQuant
           ? (quantReport.topPairs || []).find(tp => tp.symbol === match.symbol && tp.strategyId === match.strategyId)
           : null;
         const orderTimeframe = matchedTop?.expMinutes || parseInt(cfg.timeframe, 10) || 3;
+
+        // Cooldown obligatorio mayor a la expiración (exp + 6 min) para evitar re-entrada antes de cerrar
+        assetCooldowns[`${u.id}:${match.symbol}`] = Date.now() + (orderTimeframe + 6) * 60000;
 
         if (u.brokerProvider === 'IQ Option (Worker)') {
           console.log(`[BOT] Orden enviada -> ${match.symbol} ${match.direction} ${orderTimeframe}m $${stake} (${match.strategyName})`);

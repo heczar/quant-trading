@@ -331,16 +331,18 @@ function runQuantBacktest(marketCandles, stake = 20, allowedSymbols = null, defa
     const statsByStrat = {};
     STRATEGIES.forEach(s => {
       statsByStrat[s.id] = {
-        1: { wins: 0, losses: 0, grossWin: 0, grossLoss: 0 },
-        3: { wins: 0, losses: 0, grossWin: 0, grossLoss: 0 },
-        5: { wins: 0, losses: 0, grossWin: 0, grossLoss: 0 }
+        1: { wins: 0, losses: 0, rWins: 0, rLosses: 0, grossWin: 0, grossLoss: 0 },
+        3: { wins: 0, losses: 0, rWins: 0, rLosses: 0, grossWin: 0, grossLoss: 0 },
+        5: { wins: 0, losses: 0, rWins: 0, rLosses: 0, grossWin: 0, grossLoss: 0 }
       };
     });
 
+    const midIdx = Math.floor((candles.length - 5 + 36) / 2);
     for (let i = 36; i < candles.length - 5; i++) {
       const slice = candles.slice(0, i + 1);
       const entryPrice = candles[i].close;
       const analysis = analyzeAsset(asset, slice);
+      const isRecent = i >= midIdx;
 
       analysis.signals.forEach(sig => {
         const byExp = statsByStrat[sig.strategyId];
@@ -353,9 +355,11 @@ function runQuantBacktest(marketCandles, stake = 20, allowedSymbols = null, defa
             : expiryCandle.close < entryPrice;
           if (win) {
             st.wins++;
+            if (isRecent) st.rWins++;
             st.grossWin += stake * (asset.payout / 100);
           } else {
             st.losses++;
+            if (isRecent) st.rLosses++;
             st.grossLoss += stake;
           }
         }
@@ -369,12 +373,14 @@ function runQuantBacktest(marketCandles, stake = 20, allowedSymbols = null, defa
       for (const exp of EXP_OPTIONS) {
         const st = byExp[exp];
         const total = st.wins + st.losses;
-        if (total < 2) continue;
+        if (total < 3) continue;
         const winRate = (st.wins / total) * 100;
+        const rTotal = st.rWins + st.rLosses;
+        const rWinRate = rTotal > 0 ? (st.rWins / rTotal) * 100 : winRate;
         const netPnl = st.grossWin - st.grossLoss;
         const expectancy = netPnl / total;
         const profitFactor = st.grossLoss > 0 ? st.grossWin / st.grossLoss : st.grossWin > 0 ? 9.99 : 0;
-        const qualified = total >= 4 && winRate >= 56 && expectancy > 0;
+        const qualified = total >= 6 && winRate >= 56 && rWinRate >= 54 && expectancy > 0;
         if (!best || (qualified && !best.qualified) || (qualified === best.qualified && expectancy > best.expectancy)) {
           best = { exp, st, total, winRate, netPnl, expectancy, profitFactor, qualified };
         }
