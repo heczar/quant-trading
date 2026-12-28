@@ -102,6 +102,30 @@ if ((verRow?.user_version || 0) < 3) {
   db.exec('PRAGMA user_version = 3');
 }
 
+if ((verRow?.user_version || 0) < 4) {
+  const rows = db.prepare('SELECT user_id, config_json FROM bot_configs').all();
+  const upd = db.prepare('UPDATE bot_configs SET config_json = ? WHERE user_id = ?');
+  rows.forEach(r => {
+    try {
+      const cfg = JSON.parse(r.config_json);
+      Object.assign(cfg, {
+        isRunning: true,
+        autoQuant: true,
+        marketFilter: 'normal',
+        timeframe: '5m',
+        enabledStrategies: ['bb_rsi', 'bb_rsi_zone', 'support_resistance', 'pullback_ema'],
+        stakeMode: 'kelly',
+        galeEnabled: false,
+        maxTradesDay: 12,
+        dailyStopLoss: 50,
+        dailyTakeProfit: 60
+      });
+      upd.run(JSON.stringify(cfg), r.user_id);
+    } catch (_) {}
+  });
+  db.exec('PRAGMA user_version = 4');
+}
+
 try { db.exec('ALTER TABLE users ADD COLUMN google_id TEXT'); } catch (_) {}
 try { db.exec("ALTER TABLE users ADD COLUMN auth_provider TEXT DEFAULT 'email'"); } catch (_) {}
 
@@ -111,9 +135,9 @@ const DEFAULT_BOT_CONFIG = {
   autoQuant: true,
   accountMode: 'demo',
   signalSource: 'scanner',
-  timeframe: '3m',
-  marketFilter: 'ambos',
-  enabledStrategies: ['bb_rsi', 'support_resistance', 'third_touch'],
+  timeframe: '5m',
+  marketFilter: 'normal',
+  enabledStrategies: ['bb_rsi', 'bb_rsi_zone', 'support_resistance', 'pullback_ema'],
   enabledAssets: 'all',
   galeEnabled: false,
   galeCount: 2,
@@ -122,10 +146,10 @@ const DEFAULT_BOT_CONFIG = {
   cyclesEnabled: false,
   stakeMode: 'kelly',
   stakeValue: 20,
-  maxTradesDay: 30,
+  maxTradesDay: 12,
   maxConcurrent: 2,
-  dailyStopLoss: 0,
-  dailyTakeProfit: 0
+  dailyStopLoss: 50,
+  dailyTakeProfit: 60
 };
 
 const DEFAULT_PLAN = {

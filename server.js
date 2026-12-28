@@ -840,14 +840,16 @@ setInterval(() => {
             skipReasons.push(`${s.symbol}: cerrado en IQ`);
             return false;
           }
+          if (!cfg.enabledStrategies.includes(s.strategyId)) {
+            skipReasons.push(`${s.symbol}: estrategia ${s.strategyId} desactivada`);
+            return false;
+          }
           if (cfg.autoQuant && quantReport.topPairs.length > 0) {
             const ok = quantReport.topPairs.some(tp => tp.symbol === s.symbol && tp.strategyId === s.strategyId);
             if (!ok) skipReasons.push(`${s.symbol} (${s.strategyName}): fuera de TopPairs`);
             return ok;
           }
-          const stratOk = cfg.enabledStrategies.includes(s.strategyId);
-          if (!stratOk) skipReasons.push(`${s.symbol}: estrategia ${s.strategyId} desactivada`);
-          return stratOk;
+          return true;
         });
         if (!match) {
           if (skipReasons.length > 0) {

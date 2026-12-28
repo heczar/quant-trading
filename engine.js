@@ -317,11 +317,11 @@ function analyzeAsset(asset, candles) {
   };
 }
 
-// Backtester Walk-Forward adaptativo: evalúa 1m, 3m y 5m por cada par/estrategia y elige la expiración con mayor expectativa
-function runQuantBacktest(marketCandles, stake = 20, allowedSymbols = null, defaultExp = 3) {
+// Backtester Walk-Forward adaptativo: evalúa 3m y 5m por cada par/estrategia y elige la expiración con mayor expectativa
+function runQuantBacktest(marketCandles, stake = 20, allowedSymbols = null, defaultExp = 5) {
   const matrix = [];
   const allowedSet = allowedSymbols ? new Set(allowedSymbols) : null;
-  const EXP_OPTIONS = [1, 3, 5];
+  const EXP_OPTIONS = [3, 5];
 
   ASSETS.forEach(asset => {
     if (allowedSet && allowedSet.size > 0 && !allowedSet.has(asset.symbol)) return;
