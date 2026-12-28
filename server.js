@@ -760,8 +760,10 @@ setInterval(() => {
   });
 
   if (isCandleClose) {
-    const activeTf = db.getAllActiveBotUsers().find(u => u.botConfig?.isRunning)?.botConfig?.timeframe || '3m';
-    quantReport = runQuantBacktest(marketCandles, 20, hasLiveWorker ? liveWorkerSymbols : null, parseInt(activeTf, 10) || 3);
+    const activeTf = db.getAllActiveBotUsers().find(u => u.botConfig?.isRunning)?.botConfig?.timeframe || '5m';
+    if (!quantReport.updatedAt || (Date.now() - new Date(quantReport.updatedAt).getTime() >= 180000) || (quantReport.topPairs || []).length === 0) {
+      quantReport = runQuantBacktest(marketCandles, 20, hasLiveWorker ? liveWorkerSymbols : null, parseInt(activeTf, 10) || 5);
+    }
     const triggered = [];
     activePool.forEach(asset => {
       const info = latestAnalysis[asset.symbol];
