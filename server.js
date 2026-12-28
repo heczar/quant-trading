@@ -823,6 +823,12 @@ setInterval(() => {
         const workerOpen = u.brokerProvider === 'IQ Option (Worker)' ? (workerStatuses[u.id]?.openAssets || []) : [];
         const nowTs = Date.now();
         const skipReasons = [];
+        const eligibleTop = (quantReport.topPairs || []).filter(tp => {
+          if (cfg.marketFilter === 'normal' && tp.market !== 'normal') return false;
+          if (cfg.marketFilter === 'otc' && tp.market !== 'otc') return false;
+          if (!cfg.enabledStrategies.includes(tp.strategyId)) return false;
+          return true;
+        });
         const match = triggered.find(s => {
           if (cfg.marketFilter === 'normal' && s.market !== 'normal') {
             skipReasons.push(`${s.symbol}: filtro=Normal (activo es ${s.market})`);
@@ -844,8 +850,8 @@ setInterval(() => {
             skipReasons.push(`${s.symbol}: estrategia ${s.strategyId} desactivada`);
             return false;
           }
-          if (cfg.autoQuant && quantReport.topPairs.length > 0) {
-            const ok = quantReport.topPairs.some(tp => tp.symbol === s.symbol && tp.strategyId === s.strategyId);
+          if (cfg.autoQuant && eligibleTop.length > 0) {
+            const ok = eligibleTop.some(tp => tp.symbol === s.symbol && tp.strategyId === s.strategyId);
             if (!ok) skipReasons.push(`${s.symbol} (${s.strategyName}): fuera de TopPairs`);
             return ok;
           }

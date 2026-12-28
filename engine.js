@@ -380,7 +380,7 @@ function runQuantBacktest(marketCandles, stake = 20, allowedSymbols = null, defa
         const netPnl = st.grossWin - st.grossLoss;
         const expectancy = netPnl / total;
         const profitFactor = st.grossLoss > 0 ? st.grossWin / st.grossLoss : st.grossWin > 0 ? 9.99 : 0;
-        const qualified = total >= 6 && winRate >= 56 && rWinRate >= 54 && expectancy > 0;
+        const qualified = total >= 4 && winRate >= 56 && rWinRate >= 50 && expectancy > 0;
         if (!best || (qualified && !best.qualified) || (qualified === best.qualified && expectancy > best.expectancy)) {
           best = { exp, st, total, winRate, netPnl, expectancy, profitFactor, qualified };
         }
