@@ -19,7 +19,7 @@ if (fs.existsSync(envPath)) {
 const express = require('express');
 const http = require('http');
 const { WebSocketServer } = require('ws');
-const { ASSETS, STRATEGIES, generateInitialCandles, analyzeAsset, runQuantBacktest, predictQuantMl } = require('./engine');
+const { ASSETS, STRATEGIES, generateInitialCandles, analyzeAsset, runQuantBacktest, predictQuantMl, scoreTradeDecision } = require('./engine');
 const db = require('./db');
 
 const PORT = process.env.PORT || 3100;
@@ -894,9 +894,20 @@ setInterval(() => {
           }
           if (cfg.autoQuant && eligibleTop.length > 0) {
             const ok = eligibleTop.some(tp => tp.symbol === s.symbol && tp.strategyId === s.strategyId);
-            if (!ok) skipReasons.push(`${s.symbol} (${s.strategyName}): fuera de TopPairs`);
-            return ok;
+            if (!ok) {
+              skipReasons.push(`${s.symbol} (${s.strategyName}): fuera de TopPairs`);
+              return false;
+            }
           }
+          const assetObj = ASSETS.find(a => a.symbol === s.symbol) || { symbol: s.symbol, payout: s.payout, decimals: 5 };
+          const mlEntry = (quantReport.matrix || []).find(m => m.symbol === s.symbol && m.strategyId === 'quant_ml' && m.mlWeights);
+          const assetSignals = triggered.filter(x => x.symbol === s.symbol);
+          const verdict = scoreTradeDecision(assetObj, marketCandles[s.symbol], s, assetSignals, mlEntry?.mlWeights);
+          if (!verdict.approved) {
+            skipReasons.push(`${s.symbol} (${s.strategyName}): ${verdict.reason}`);
+            return false;
+          }
+          s.judgeScore = verdict.score;
           return true;
         });
         if (!match) {

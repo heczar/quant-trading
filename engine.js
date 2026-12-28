@@ -659,11 +659,86 @@ function predictQuantMl(candles, weights) {
   return null;
 }
 
+function scoreTradeDecision(asset, candles, signal, allSignalsForAsset, mlWeights) {
+  if (!candles || candles.length < 65) return { approved: false, score: 0, reason: 'Sin historial suficiente' };
+  const dir = signal.direction;
+  const last = candles[candles.length - 1];
+  const macro = detectMacroContext(candles, asset.decimals);
+  const adxInfo = calcADX(candles, 14);
+  const range = Math.max(last.high - last.low, 1e-9);
+  const body = Math.abs(last.close - last.open);
+  const lowerWick = Math.min(last.open, last.close) - last.low;
+  const upperWick = last.high - Math.max(last.open, last.close);
+
+  // 1. Veto absoluto por contradicción fuerte 15m + ADX
+  if (dir === 'CALL' && macro.m15Bias === 'bear' && adxInfo.adx >= 26 && adxInfo.minusDI > adxInfo.plusDI) {
+    return { approved: false, score: 0, reason: 'VETO: 15m bajista fuerte' };
+  }
+  if (dir === 'PUT' && macro.m15Bias === 'bull' && adxInfo.adx >= 26 && adxInfo.plusDI > adxInfo.minusDI) {
+    return { approved: false, score: 0, reason: 'VETO: 15m alcista fuerte' };
+  }
+
+  // 2. Veto por contradicción del modelo Quant ML
+  let mlProbDir = 0.5;
+  if (mlWeights) {
+    const x = extractMlFeatures(candles, candles.length - 1);
+    if (x) {
+      let z = 0;
+      for (let k = 0; k < mlWeights.length; k++) z += mlWeights[k] * x[k];
+      const pUp = sigmoid(z);
+      mlProbDir = dir === 'CALL' ? pUp : (1 - pUp);
+      if (mlProbDir < 0.45) {
+        return { approved: false, score: 0, reason: `VETO: ML en contra (${(mlProbDir * 100).toFixed(0)}%)` };
+      }
+    }
+  }
+
+  let score = 0;
+  // +35 pts por respaldo ML (o +15 si no hay pesos ML pero hay consenso técnico)
+  if (mlWeights) {
+    if (mlProbDir >= 0.62) score += 40;
+    else if (mlProbDir >= 0.55) score += 30;
+    else if (mlProbDir >= 0.50) score += 15;
+  } else {
+    score += 15;
+  }
+
+  // +25 pts por alineación Macro 15m / extremos 6H
+  if ((dir === 'CALL' && (macro.m15Bias === 'bull' || macro.nearMacroSupport || macro.sweptLow)) ||
+      (dir === 'PUT' && (macro.m15Bias === 'bear' || macro.nearMacroResistance || macro.sweptHigh))) {
+    score += 25;
+  } else if (macro.m15Bias === 'flat') {
+    score += 10;
+  }
+
+  // +20 pts por vela de confirmación real (cuerpo a favor o rechazo limpio)
+  const cleanBull = (last.close > last.open && body >= range * 0.35) || lowerWick >= Math.max(body, range * 0.35);
+  const cleanBear = (last.close < last.open && body >= range * 0.35) || upperWick >= Math.max(body, range * 0.35);
+  if ((dir === 'CALL' && cleanBull) || (dir === 'PUT' && cleanBear)) {
+    score += 20;
+  }
+
+  // +10 pts por payout >= 84%
+  if ((asset.payout || 0) >= 84) score += 10;
+
+  // +10 pts si >= 2 estrategias coinciden en la misma dirección
+  const sameDirCount = (allSignalsForAsset || []).filter(s => s.direction === dir).length;
+  if (sameDirCount >= 2) score += 10;
+
+  const approved = score >= 65;
+  return {
+    approved,
+    score,
+    reason: approved ? `Score ${score}/100` : `Score bajo (${score}/100 < 65)`
+  };
+}
+
 module.exports = {
   ASSETS,
   STRATEGIES,
   generateInitialCandles,
   analyzeAsset,
   runQuantBacktest,
-  predictQuantMl
+  predictQuantMl,
+  scoreTradeDecision
 };
