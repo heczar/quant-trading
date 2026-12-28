@@ -884,7 +884,7 @@ setInterval(() => {
               return false;
             }
           }
-          if (u.brokerProvider === 'IQ Option (Worker)' && workerOpen.length > 0 && !workerOpen.includes(s.symbol)) {
+          if (u.brokerProvider === 'IQ Option (Worker)' && !workerOpen.includes(s.symbol)) {
             skipReasons.push(`${s.symbol}: cerrado en IQ`);
             return false;
           }
