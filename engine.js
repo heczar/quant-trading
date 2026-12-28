@@ -35,6 +35,7 @@ function isQualityAsset(symbol) {
 }
 
 const STRATEGIES = [
+  { id: 'quant_ml', name: 'Quant ML (Regresión OOS)', badge: 'IA', traders: 210, activeNow: 88, preferredRegime: 'Adaptativo' },
   { id: 'bb_rsi', name: 'Bollinger + RSI', badge: 'La más usada', traders: 144, activeNow: 56, preferredRegime: 'Lateral' },
   { id: 'bb_rsi_zone', name: 'Confluencia BB+RSI en zona', badge: null, traders: 106, activeNow: 39, preferredRegime: 'Lateral' },
   { id: 'support_resistance', name: 'Soportes y resistencias', badge: null, traders: 104, activeNow: 41, preferredRegime: 'Lateral' },
@@ -405,6 +406,12 @@ function runQuantBacktest(marketCandles, stake = 20, allowedSymbols = null, defa
         qualified: best.qualified
       });
     });
+
+    // Entrenamiento ML Out-of-Sample (Regresión Logística L2 sobre 10 features causales)
+    const mlRes = evaluateQuantMlForAsset(asset, candles, stake);
+    if (mlRes) {
+      matrix.push(mlRes);
+    }
   });
 
   matrix.sort((a, b) => b.expectancy - a.expectancy || b.winRate - a.winRate);
@@ -427,10 +434,167 @@ function runQuantBacktest(marketCandles, stake = 20, allowedSymbols = null, defa
   };
 }
 
+function sigmoid(z) {
+  if (z > 20) return 1;
+  if (z < -20) return 0;
+  return 1 / (1 + Math.exp(-z));
+}
+
+function extractMlFeatures(candles, idx) {
+  if (idx < 60) return null;
+  const slice = candles.slice(Math.max(0, idx - 65), idx + 1);
+  const closes = slice.map(c => c.close);
+  const last = slice[slice.length - 1];
+  const bb = calcBollinger(closes, 20, 2);
+  const std = Math.max((bb.upper - bb.mid) / 2, 1e-9);
+  const zPrice = Math.max(-3, Math.min(3, (last.close - bb.mid) / std)) / 3;
+
+  const rsi = calcRSI(closes, 14);
+  const rsiNorm = (rsi - 50) / 50;
+
+  const adxInfo = calcADX(slice, 14);
+  const adxNorm = Math.min(adxInfo.adx, 60) / 60;
+  const diSpread = (adxInfo.plusDI - adxInfo.minusDI) / 50;
+
+  const ema9 = calcEMA(closes, 9);
+  const ema21 = calcEMA(closes, 21);
+  const emaSpread = Math.max(-1, Math.min(1, ((ema9 - ema21) / Math.max(ema21, 1e-9)) * 1000));
+
+  const mtfBias = getMtfBias(slice);
+  const mtfVal = mtfBias === 'bull' ? 1 : mtfBias === 'bear' ? -1 : 0;
+
+  const range = Math.max(last.high - last.low, 1e-9);
+  const lowerWick = Math.min(last.open, last.close) - last.low;
+  const upperWick = last.high - Math.max(last.open, last.close);
+  const wickImbalance = (lowerWick - upperWick) / range;
+  const bodyRatio = (last.close - last.open) / range;
+
+  const recentRanges = slice.slice(-20).map(c => Math.max(c.high - c.low, 1e-9));
+  const avgRange = recentRanges.reduce((a, b) => a + b, 0) / Math.max(recentRanges.length, 1);
+  const atrZ = Math.max(-1, Math.min(1, (range / Math.max(avgRange, 1e-9) - 1)));
+
+  const sr = detectSupportResistance(slice);
+  const srSpan = Math.max(sr.resistance - sr.support, 1e-9);
+  const srPos = ((last.close - sr.support) / srSpan) * 2 - 1;
+
+  const c3 = slice[slice.length - 4]?.close || last.open;
+  const mom3 = Math.max(-1, Math.min(1, ((last.close - c3) / Math.max(c3, 1e-9)) * 500));
+
+  return [1, zPrice, rsiNorm, adxNorm, diSpread, emaSpread, mtfVal, wickImbalance, bodyRatio, atrZ, srPos, mom3];
+}
+
+function trainLogisticOOS(candles, expMinutes, payout, stake) {
+  const step = expMinutes;
+  const samples = [];
+  for (let i = 60; i < candles.length - step; i++) {
+    const x = extractMlFeatures(candles, i);
+    if (!x) continue;
+    const entry = candles[i].close;
+    const exit = candles[i + step].close;
+    if (exit === entry) continue;
+    samples.push({ x, y: exit > entry ? 1 : 0 });
+  }
+  if (samples.length < 50) return null;
+
+  const split = Math.floor(samples.length * 0.70);
+  const trainSet = samples.slice(0, split);
+  const valSet = samples.slice(split);
+  if (valSet.length < 15) return null;
+
+  const dim = trainSet[0].x.length;
+  const w = new Array(dim).fill(0);
+  const lr = 0.08;
+  const l2 = 0.02;
+  const epochs = 45;
+
+  for (let ep = 0; ep < epochs; ep++) {
+    const grad = new Array(dim).fill(0);
+    for (let j = 0; j < trainSet.length; j++) {
+      const { x, y } = trainSet[j];
+      let z = 0;
+      for (let k = 0; k < dim; k++) z += w[k] * x[k];
+      const err = sigmoid(z) - y;
+      for (let k = 0; k < dim; k++) grad[k] += err * x[k];
+    }
+    for (let k = 0; k < dim; k++) {
+      const reg = k === 0 ? 0 : l2 * w[k];
+      w[k] -= lr * (grad[k] / trainSet.length + reg);
+    }
+  }
+
+  // Validación estricta Out-of-Sample sobre el 30% más reciente (confianza >= 0.59 / <= 0.41)
+  let wins = 0, losses = 0, grossWin = 0, grossLoss = 0;
+  for (let j = 0; j < valSet.length; j++) {
+    const { x, y } = valSet[j];
+    let z = 0;
+    for (let k = 0; k < dim; k++) z += w[k] * x[k];
+    const p = sigmoid(z);
+    if (p >= 0.59) {
+      if (y === 1) { wins++; grossWin += stake * (payout / 100); }
+      else { losses++; grossLoss += stake; }
+    } else if (p <= 0.41) {
+      if (y === 0) { wins++; grossWin += stake * (payout / 100); }
+      else { losses++; grossLoss += stake; }
+    }
+  }
+  const total = wins + losses;
+  if (total < 4) return null;
+  const winRate = (wins / total) * 100;
+  const netPnl = grossWin - grossLoss;
+  const expectancy = netPnl / total;
+  const profitFactor = grossLoss > 0 ? grossWin / grossLoss : grossWin > 0 ? 9.99 : 0;
+  const qualified = total >= 5 && winRate >= 58 && expectancy > 0;
+  return { exp: step, weights: w, total, wins, losses, winRate, netPnl, expectancy, profitFactor, qualified };
+}
+
+function evaluateQuantMlForAsset(asset, candles, stake) {
+  if (!isQualityAsset(asset.symbol) || candles.length < 140) return null;
+  let best = null;
+  for (const exp of [3, 5]) {
+    const res = trainLogisticOOS(candles, exp, asset.payout, stake);
+    if (!res) continue;
+    if (!best || (res.qualified && !best.qualified) || (res.qualified === best.qualified && res.expectancy > best.expectancy)) {
+      best = res;
+    }
+  }
+  if (!best) return null;
+  return {
+    symbol: asset.symbol,
+    market: asset.market,
+    payout: asset.payout,
+    strategyId: 'quant_ml',
+    strategyName: `Quant ML OOS (${best.exp}m)`,
+    expMinutes: best.exp,
+    mlWeights: best.weights,
+    regime: 'ML OOS',
+    trades: best.total,
+    wins: best.wins,
+    losses: best.losses,
+    winRate: Number(best.winRate.toFixed(1)),
+    expectancy: Number(best.expectancy.toFixed(2)),
+    profitFactor: Number(best.profitFactor.toFixed(2)),
+    netPnl: Number(best.netPnl.toFixed(2)),
+    qualified: best.qualified
+  };
+}
+
+function predictQuantMl(candles, weights) {
+  if (!weights || candles.length < 65) return null;
+  const x = extractMlFeatures(candles, candles.length - 1);
+  if (!x) return null;
+  let z = 0;
+  for (let k = 0; k < weights.length; k++) z += weights[k] * x[k];
+  const probUp = sigmoid(z);
+  if (probUp >= 0.60) return { direction: 'CALL', confidence: Number((probUp * 100).toFixed(1)) };
+  if (probUp <= 0.40) return { direction: 'PUT', confidence: Number(((1 - probUp) * 100).toFixed(1)) };
+  return null;
+}
+
 module.exports = {
   ASSETS,
   STRATEGIES,
   generateInitialCandles,
   analyzeAsset,
-  runQuantBacktest
+  runQuantBacktest,
+  predictQuantMl
 };

@@ -19,7 +19,7 @@ if (fs.existsSync(envPath)) {
 const express = require('express');
 const http = require('http');
 const { WebSocketServer } = require('ws');
-const { ASSETS, STRATEGIES, generateInitialCandles, analyzeAsset, runQuantBacktest } = require('./engine');
+const { ASSETS, STRATEGIES, generateInitialCandles, analyzeAsset, runQuantBacktest, predictQuantMl } = require('./engine');
 const db = require('./db');
 
 const PORT = process.env.PORT || 3100;
@@ -781,6 +781,24 @@ setInterval(() => {
           status: 'Señal detectada'
         });
       });
+
+      const mlTop = (quantReport.topPairs || []).find(tp => tp.symbol === asset.symbol && tp.strategyId === 'quant_ml' && tp.mlWeights);
+      if (mlTop && marketCandles[asset.symbol]) {
+        const pred = predictQuantMl(marketCandles[asset.symbol], mlTop.mlWeights);
+        if (pred) {
+          triggered.push({
+            id: `sig_${Date.now()}_${asset.symbol}_quant_ml`,
+            symbol: asset.symbol,
+            market: asset.market,
+            payout: asset.payout,
+            strategyId: 'quant_ml',
+            strategyName: `Quant ML OOS (${mlTop.expMinutes}m · ${pred.confidence}%)`,
+            direction: pred.direction,
+            candleTime: currentMinute,
+            status: 'Señal ML OOS'
+          });
+        }
+      }
     });
 
     console.log(`[QUANT] Ciclo ${now.toTimeString().slice(0, 5)} | Activos: ${activePool.length} | Calificados: ${quantReport.topPairs.length} | Señales: ${triggered.length}`);
