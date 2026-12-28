@@ -36,6 +36,7 @@ function isQualityAsset(symbol) {
 
 const STRATEGIES = [
   { id: 'quant_ml', name: 'Quant ML (Regresión OOS)', badge: 'IA', traders: 210, activeNow: 88, preferredRegime: 'Adaptativo' },
+  { id: 'macro_sweep', name: 'Rechazo Macro 15m / Institucional', badge: 'Pro', traders: 165, activeNow: 64, preferredRegime: 'Lateral' },
   { id: 'bb_rsi', name: 'Bollinger + RSI', badge: 'La más usada', traders: 144, activeNow: 56, preferredRegime: 'Lateral' },
   { id: 'bb_rsi_zone', name: 'Confluencia BB+RSI en zona', badge: null, traders: 106, activeNow: 39, preferredRegime: 'Lateral' },
   { id: 'support_resistance', name: 'Soportes y resistencias', badge: null, traders: 104, activeNow: 41, preferredRegime: 'Lateral' },
@@ -191,6 +192,45 @@ function calcADX(candles, period = 14) {
   return { adx: Number(adx.toFixed(1)), plusDI: Number(lastPlusDI.toFixed(1)), minusDI: Number(lastMinusDI.toFixed(1)) };
 }
 
+function detectMacroContext(candles, decimals = 5) {
+  const last = candles[candles.length - 1];
+  const m15Closes = [];
+  for (let i = 14; i < candles.length; i += 15) {
+    m15Closes.push(candles[i].close);
+  }
+  let m15Bias = 'flat';
+  if (m15Closes.length >= 10) {
+    const e5 = calcEMA(m15Closes, 5);
+    const e13 = calcEMA(m15Closes, 13);
+    if (e5 > e13 * 1.0003) m15Bias = 'bull';
+    else if (e5 < e13 * 0.9997) m15Bias = 'bear';
+  }
+
+  const macroWindow = candles.slice(-360, -1); // hasta 6 horas previas sin la vela actual
+  if (macroWindow.length < 30) {
+    return { m15Bias, macroPos: 0.5, sweptHigh: false, sweptLow: false, nearRound: false, nearMacroSupport: false, nearMacroResistance: false };
+  }
+  let macroHigh = -Infinity, macroLow = Infinity;
+  for (let i = 0; i < macroWindow.length; i++) {
+    if (macroWindow[i].high > macroHigh) macroHigh = macroWindow[i].high;
+    if (macroWindow[i].low < macroLow) macroLow = macroWindow[i].low;
+  }
+  const macroSpan = Math.max(macroHigh - macroLow, 1e-9);
+  const macroPos = (last.close - macroLow) / macroSpan;
+  const sweptHigh = last.high > macroHigh && last.close < macroHigh;
+  const sweptLow = last.low < macroLow && last.close > macroLow;
+  const nearMacroResistance = macroPos >= 0.88;
+  const nearMacroSupport = macroPos <= 0.12;
+
+  // Niveles redondos institucionales (.00 / .50): paso 0.005 para 5 dec, 0.5 para 3 dec, 50 para 1-2 dec
+  const roundStep = decimals >= 4 ? 0.005 : decimals === 3 ? 0.5 : 50;
+  const nearestRound = Math.round(last.close / roundStep) * roundStep;
+  const lastRange = Math.max(last.high - last.low, macroSpan * 0.02);
+  const nearRound = Math.abs(last.close - nearestRound) <= lastRange * 0.45;
+
+  return { m15Bias, macroPos, sweptHigh, sweptLow, nearRound, nearMacroSupport, nearMacroResistance };
+}
+
 function analyzeAsset(asset, candles) {
   const closes = candles.map(c => c.close);
   const last = candles[candles.length - 1];
@@ -205,6 +245,7 @@ function analyzeAsset(asset, candles) {
   const regInfo = detectRegime(candles, ema9, ema21);
   const mtfBias = getMtfBias(candles);
   const adxInfo = calcADX(candles, 14);
+  const macro = detectMacroContext(candles, asset.decimals);
 
   let trend = 'Lateral';
   if (ema9 > ema21 * 1.0003 && last.close > ema9) trend = 'Alcista';
@@ -240,6 +281,15 @@ function analyzeAsset(asset, candles) {
   };
 
   if (!regInfo.volatilityAlert) {
+    // Rechazo Macro 15m / Barrido de Liquidez / Nivel Redondo Institucional
+    if (!isDeadDoji && !isExotic) {
+      if ((macro.sweptLow || (macro.nearMacroSupport && macro.nearRound)) && rsi <= 42 && bullConfirm && macro.m15Bias !== 'bear') {
+        signals.push({ strategyId: 'macro_sweep', strategyName: 'Rechazo Macro 15m / Institucional', direction: 'CALL' });
+      } else if ((macro.sweptHigh || (macro.nearMacroResistance && macro.nearRound)) && rsi >= 58 && bearConfirm && macro.m15Bias !== 'bull') {
+        signals.push({ strategyId: 'macro_sweep', strategyName: 'Rechazo Macro 15m / Institucional', direction: 'PUT' });
+      }
+    }
+
     if (last.close >= bb.upper && rsi >= 64 && canTakeReversal('PUT')) {
       signals.push({ strategyId: 'bb_rsi', strategyName: 'Bollinger + RSI', direction: 'PUT' });
     } else if (last.close <= bb.lower && rsi <= 36 && canTakeReversal('CALL')) {
@@ -272,9 +322,9 @@ function analyzeAsset(asset, candles) {
 
     const emaGapPct = Math.abs(ema9 - ema21) / Math.max(ema21, 1e-9);
     if (!isDeadDoji && !isExotic && emaGapPct >= 0.00012 && adxInfo.adx >= 16) {
-      if (mtfBias === 'bull' && adxInfo.plusDI > adxInfo.minusDI && ema9 > ema21 && last.low <= ema9 && last.close > ema9 && last.close > last.open && body >= avgRange * 0.30 && rsi >= 40 && rsi <= 65) {
+      if (mtfBias === 'bull' && macro.m15Bias !== 'bear' && !macro.nearMacroResistance && adxInfo.plusDI > adxInfo.minusDI && ema9 > ema21 && last.low <= ema9 && last.close > ema9 && last.close > last.open && body >= avgRange * 0.30 && rsi >= 40 && rsi <= 65) {
         signals.push({ strategyId: 'pullback_ema', strategyName: 'Pullback a EMA (Tendencia)', direction: 'CALL' });
-      } else if (mtfBias === 'bear' && adxInfo.minusDI > adxInfo.plusDI && ema9 < ema21 && last.high >= ema9 && last.close < ema9 && last.close < last.open && body >= avgRange * 0.30 && rsi >= 35 && rsi <= 60) {
+      } else if (mtfBias === 'bear' && macro.m15Bias !== 'bull' && !macro.nearMacroSupport && adxInfo.minusDI > adxInfo.plusDI && ema9 < ema21 && last.high >= ema9 && last.close < ema9 && last.close < last.open && body >= avgRange * 0.30 && rsi >= 35 && rsi <= 60) {
         signals.push({ strategyId: 'pullback_ema', strategyName: 'Pullback a EMA (Tendencia)', direction: 'PUT' });
       }
     }
@@ -480,7 +530,12 @@ function extractMlFeatures(candles, idx) {
   const c3 = slice[slice.length - 4]?.close || last.open;
   const mom3 = Math.max(-1, Math.min(1, ((last.close - c3) / Math.max(c3, 1e-9)) * 500));
 
-  return [1, zPrice, rsiNorm, adxNorm, diSpread, emaSpread, mtfVal, wickImbalance, bodyRatio, atrZ, srPos, mom3];
+  const macroSlice = candles.slice(Math.max(0, idx - 240), idx + 1);
+  const macro = detectMacroContext(macroSlice, 5);
+  const m15Val = macro.m15Bias === 'bull' ? 1 : macro.m15Bias === 'bear' ? -1 : 0;
+  const macroPosNorm = (macro.macroPos - 0.5) * 2;
+
+  return [1, zPrice, rsiNorm, adxNorm, diSpread, emaSpread, mtfVal, wickImbalance, bodyRatio, atrZ, srPos, mom3, m15Val, macroPosNorm];
 }
 
 function trainLogisticOOS(candles, expMinutes, payout, stake) {

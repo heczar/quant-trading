@@ -141,6 +141,21 @@ if ((verRow?.user_version || 0) < 5) {
   db.exec('PRAGMA user_version = 5');
 }
 
+if ((verRow?.user_version || 0) < 6) {
+  const rows = db.prepare('SELECT user_id, config_json FROM bot_configs').all();
+  const upd = db.prepare('UPDATE bot_configs SET config_json = ? WHERE user_id = ?');
+  rows.forEach(r => {
+    try {
+      const cfg = JSON.parse(r.config_json);
+      const list = Array.isArray(cfg.enabledStrategies) ? cfg.enabledStrategies : [];
+      if (!list.includes('macro_sweep')) list.splice(1, 0, 'macro_sweep');
+      cfg.enabledStrategies = list;
+      upd.run(JSON.stringify(cfg), r.user_id);
+    } catch (_) {}
+  });
+  db.exec('PRAGMA user_version = 6');
+}
+
 try { db.exec('ALTER TABLE users ADD COLUMN google_id TEXT'); } catch (_) {}
 try { db.exec("ALTER TABLE users ADD COLUMN auth_provider TEXT DEFAULT 'email'"); } catch (_) {}
 
@@ -152,7 +167,7 @@ const DEFAULT_BOT_CONFIG = {
   signalSource: 'scanner',
   timeframe: '5m',
   marketFilter: 'normal',
-  enabledStrategies: ['quant_ml', 'bb_rsi', 'bb_rsi_zone', 'support_resistance', 'pullback_ema'],
+  enabledStrategies: ['quant_ml', 'macro_sweep', 'bb_rsi', 'bb_rsi_zone', 'support_resistance', 'pullback_ema'],
   enabledAssets: 'all',
   galeEnabled: false,
   galeCount: 2,
