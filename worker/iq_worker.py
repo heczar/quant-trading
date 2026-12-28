@@ -251,7 +251,7 @@ def main():
                     "email": IQ_EMAIL,
                     "openAssets": [a[0] for a in active_open]
                 },
-                timeout=5
+                timeout=15
             )
             data = resp.json()
 
