@@ -580,13 +580,27 @@ function evaluateQuantMlForAsset(asset, candles, stake) {
 
 function predictQuantMl(candles, weights) {
   if (!weights || candles.length < 65) return null;
+  const last = candles[candles.length - 1];
+  const recentRanges = candles.slice(-20).map(c => Math.max(c.high - c.low, 1e-9));
+  const avgRange = recentRanges.reduce((a, b) => a + b, 0) / Math.max(recentRanges.length, 1);
+  const lastRange = Math.max(last.high - last.low, 1e-9);
+  const body = Math.abs(last.close - last.open);
+  if (lastRange < avgRange * 0.40 || body < avgRange * 0.15) return null;
+
+  const adxInfo = calcADX(candles, 14);
   const x = extractMlFeatures(candles, candles.length - 1);
   if (!x) return null;
   let z = 0;
   for (let k = 0; k < weights.length; k++) z += weights[k] * x[k];
   const probUp = sigmoid(z);
-  if (probUp >= 0.60) return { direction: 'CALL', confidence: Number((probUp * 100).toFixed(1)) };
-  if (probUp <= 0.40) return { direction: 'PUT', confidence: Number(((1 - probUp) * 100).toFixed(1)) };
+  if (probUp >= 0.60) {
+    if (adxInfo.adx >= 28 && adxInfo.minusDI > adxInfo.plusDI) return null;
+    return { direction: 'CALL', confidence: Number((probUp * 100).toFixed(1)) };
+  }
+  if (probUp <= 0.40) {
+    if (adxInfo.adx >= 28 && adxInfo.plusDI > adxInfo.minusDI) return null;
+    return { direction: 'PUT', confidence: Number(((1 - probUp) * 100).toFixed(1)) };
+  }
   return null;
 }
 

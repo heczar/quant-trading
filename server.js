@@ -837,8 +837,12 @@ setInterval(() => {
           cfg.isRunning = false;
           db.saveBotConfig(u.id, cfg);
           console.log(`[BOT] Cortacircuitos pausó a ${u.email} (PnL: ${stats.pnl}, Ops: ${stats.tradesCount}/${cfg.maxTradesDay})`);
+          broadcast({ type: 'bot_status', userId: u.id, isRunning: false, reason: `Límite alcanzado (PnL: ${stats.pnl}, Ops: ${stats.tradesCount}/${cfg.maxTradesDay})` });
           return;
         }
+
+        const todayStr = new Date().toISOString().slice(0, 10);
+        const todayModeTrades = trades.filter(t => t.time.startsWith(todayStr) && t.accountMode === cfg.accountMode);
 
         const workerOpen = u.brokerProvider === 'IQ Option (Worker)' ? (workerStatuses[u.id]?.openAssets || []) : [];
         const nowTs = Date.now();
@@ -850,6 +854,10 @@ setInterval(() => {
           return true;
         });
         const match = triggered.find(s => {
+          if ((s.payout || 0) < 80) {
+            skipReasons.push(`${s.symbol}: payout bajo (${s.payout}%)`);
+            return false;
+          }
           if (cfg.marketFilter === 'normal' && s.market !== 'normal') {
             skipReasons.push(`${s.symbol}: filtro=Normal (activo es ${s.market})`);
             return false;
@@ -861,6 +869,20 @@ setInterval(() => {
           if ((assetCooldowns[`${u.id}:${s.symbol}`] || 0) > nowTs) {
             skipReasons.push(`${s.symbol}: en cooldown`);
             return false;
+          }
+          // Auto-poda real: bloquear activo si lleva 0/3+ hoy, o estrategia si lleva >=5 ops con <40% hoy
+          const assetToday = todayModeTrades.filter(t => t.asset === s.symbol);
+          if (assetToday.length >= 3 && assetToday.every(t => t.result === 'loss')) {
+            skipReasons.push(`${s.symbol}: bloqueado hoy (0/${assetToday.length})`);
+            return false;
+          }
+          const stratToday = todayModeTrades.filter(t => (t.strategy || '').toLowerCase().includes(s.strategyId === 'quant_ml' ? 'quant ml' : s.strategyName.split(' ')[0].toLowerCase()));
+          if (stratToday.length >= 5) {
+            const stratWins = stratToday.filter(t => t.result === 'win').length;
+            if ((stratWins / stratToday.length) < 0.40) {
+              skipReasons.push(`${s.symbol}: ${s.strategyId} podada (${stratWins}/${stratToday.length} hoy)`);
+              return false;
+            }
           }
           if (u.brokerProvider === 'IQ Option (Worker)' && workerOpen.length > 0 && !workerOpen.includes(s.symbol)) {
             skipReasons.push(`${s.symbol}: cerrado en IQ`);

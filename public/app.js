@@ -836,6 +836,11 @@
       if (msg.type === 'worker_event') {
         showToast(msg.message);
       }
+      if (msg.type === 'bot_status' && appState && msg.userId === appState.user.id) {
+        appState.botConfig.isRunning = msg.isRunning;
+        updateHeroButtons();
+        showToast(msg.reason || (msg.isRunning ? 'Bot activado' : 'Bot pausado'));
+      }
       if (msg.type === 'trade_executed' && appState && msg.userId === appState.user.id) {
         appState.user = msg.user;
         appState.sessionStats = msg.sessionStats;
